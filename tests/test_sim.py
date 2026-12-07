@@ -70,3 +70,34 @@ def test_zone_coverage_counts_free_cars_and_gaps_balance():
     assert sum(cover.values()) == len(free)
     # gaps are fair share minus actual, so they sum to ~0
     assert abs(sum(s.zone_gaps().values())) < 1e-6
+
+
+def _count_reposition_steps(cfg, seconds=3600):
+    s = Sim(cfg)
+    seen, peak = 0, 0
+    while s.t < seconds:
+        s.step()
+        n = sum(1 for v in s.vehicles if v.state == "reposition")
+        seen += n > 0
+        peak = max(peak, n)
+    return s, seen, peak
+
+
+def test_predictive_dispatch_really_repositions_cars():
+    s, seen, _ = _count_reposition_steps(Config(dispatch="predictive", seed=1, demand_per_min=1.5))
+    assert seen > 0
+    # batch never repositions
+    _, seen_batch, _ = _count_reposition_steps(Config(dispatch="batch", seed=1, demand_per_min=1.5))
+    assert seen_batch == 0
+
+
+def test_reposition_respects_fleet_cap():
+    cfg = Config(dispatch="predictive", seed=2, demand_per_min=1.5, reposition_max_frac=0.1)
+    _, _, peak = _count_reposition_steps(cfg)
+    assert peak <= max(1, int(0.1 * cfg.n_vehicles))
+
+
+def test_predictive_results_differ_from_batch_and_are_deterministic():
+    run = lambda d: Sim(Config(dispatch=d, seed=4, demand_per_min=1.5)).run(3600).metrics()
+    assert run("predictive") == run("predictive")
+    assert run("predictive") != run("batch")
