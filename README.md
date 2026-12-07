@@ -24,6 +24,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 |---|---|
 | 🗺️ **Real cities** | Road networks from OpenStreetMap for 5 US cities, plus an instant offline grid. Add your own city with one line of config. |
 | 🧭 **Cinematic map** | 3D tilted view with buildings, satellite toggle, orbiting camera, light and dark themes. Cars glide smoothly at 60 fps and show glowing route lines to their pickup, dropoff or charger. |
+| 🎥 **Follow a car** | Type a robotaxi number (or click one) and a chase camera rides along, swinging around every turn, with a turn-by-turn card showing the next maneuver, distance, time left and battery. |
 | 🧠 **Three dispatch strategies** | Greedy nearest-car, batched optimal assignment (Hungarian algorithm) and demand-aware repositioning. |
 | 🔧 **Reliability model** | Each car wears out and fails on a Weibull curve. A failure strands the rider. Compare reactive repair with predictive maintenance. |
 | 🔋 **Battery and charging** | Cars drain as they drive, route to the least-busy charger, queue for plugs and unplug at 90%. Every car's battery is visible. |
