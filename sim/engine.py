@@ -26,7 +26,8 @@ MAX_WAIT_S = 600.0
 BATCH_EVERY_S = 10.0
 PLANNED_SERVICE_S = 300.0
 ZONE_M = 450.0              # side of a square "neighborhood" used by predictive repositioning
-DEMAND_HALF_LIFE_S = 600.0  # recent demand fades to half after 10 simulated minutes
+DEMAND_HALF_LIFE_S = 1200.0 # recent demand fades to half after 20 simulated minutes
+GAP_MIN = 1.0               # a neighborhood counts as short/spare only beyond this many cars
 
 
 @dataclass
@@ -45,7 +46,7 @@ class Config:
     service_threshold: float = 0.6
     start_hour: float = 7.0
     # predictive repositioning limits
-    reposition_max_frac: float = 0.2   # at most this share of the fleet repositioning at once
+    reposition_max_frac: float = 0.1   # at most this share of the fleet repositioning at once
     reposition_max_s: float = 240.0    # never send a car farther than this many seconds away
     # battery / charging
     battery_range_km: float = 90.0   # full-charge range
@@ -372,13 +373,13 @@ class Sim:
         while room > 0:
             idle = [v for v in self.vehicles if v.state == IDLE and not v.route and v.request is None]
             gaps = self.zone_gaps()
-            short = [z for z, g in gaps.items() if g > 0.5 and z not in tried]
+            short = [z for z, g in gaps.items() if g > GAP_MIN and z not in tried]
             if not idle or not short:
                 return
             target_zone = max(short, key=lambda z: self.zone_demand[z])
             tried.add(target_zone)
             target = max((n for n in self.nodes if self.zone_of[n] == target_zone), key=lambda n: self.w[n])
-            spare = [v for v in idle if gaps[self.zone_of[v.node]] < -0.5
+            spare = [v for v in idle if gaps[self.zone_of[v.node]] < -GAP_MIN
                      and self.tt(v.node, target) <= cfg.reposition_max_s]
             if not spare:
                 continue
