@@ -154,6 +154,23 @@ class Sim:
         for z in self.zone_demand:
             self.zone_demand[z] *= f
 
+    def zone_coverage(self) -> dict:
+        """Free cars per neighborhood, counted where they will be (their route's end)."""
+        cover = {z: 0 for z in self.zone_demand}
+        for v in self.vehicles:
+            if v.state in (IDLE, REPOSITION) and v.request is None:
+                cover[self.zone_of[v.route[-1] if v.route else v.node]] += 1
+        return cover
+
+    def zone_gaps(self) -> dict:
+        """Fair share of free cars minus cars actually there; > 0 means under-covered."""
+        cover = self.zone_coverage()
+        total = sum(self.zone_demand.values())
+        free = sum(cover.values())
+        if total <= 0 or free == 0:
+            return {z: 0.0 for z in cover}
+        return {z: self.zone_demand[z] / total * free - cover[z] for z in cover}
+
     # ---------------- charging ----------------
     def _place_stations(self) -> list:
         cfg = self.cfg

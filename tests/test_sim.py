@@ -61,3 +61,12 @@ def test_recent_demand_is_tracked_per_neighborhood():
     assert sum(s.zone_demand.values()) > 0
     # roughly: decayed count never exceeds raw number of requests so far
     assert sum(s.zone_demand.values()) <= s.next_req
+
+
+def test_zone_coverage_counts_free_cars_and_gaps_balance():
+    s = Sim(Config(seed=3, n_vehicles=12)).run(300)
+    cover = s.zone_coverage()
+    free = [v for v in s.vehicles if v.state in ("idle", "reposition") and v.request is None]
+    assert sum(cover.values()) == len(free)
+    # gaps are fair share minus actual, so they sum to ~0
+    assert abs(sum(s.zone_gaps().values())) < 1e-6
