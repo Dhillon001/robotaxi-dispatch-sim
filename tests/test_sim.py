@@ -53,3 +53,11 @@ def test_snapshot_reports_route_eta_and_distance():
     moving = [v for v in s.snapshot()["vehicles"] if v["route"]]
     assert moving
     assert all(v["eta_s"] > 0 and v["dist_m"] > 0 for v in moving)
+
+
+def test_recent_demand_is_tracked_per_neighborhood():
+    s = Sim(Config(seed=2, n_vehicles=10)).run(600)
+    assert len(set(s.zone_of.values())) > 3
+    assert sum(s.zone_demand.values()) > 0
+    # roughly: decayed count never exceeds raw number of requests so far
+    assert sum(s.zone_demand.values()) <= s.next_req

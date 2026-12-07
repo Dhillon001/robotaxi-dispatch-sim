@@ -25,6 +25,8 @@ IDLE, TO_PICKUP, RIDING, REPOSITION, SERVICE, DOWN, TO_CHARGER, CHARGING = (
 MAX_WAIT_S = 600.0
 BATCH_EVERY_S = 10.0
 PLANNED_SERVICE_S = 300.0
+ZONE_M = 450.0              # side of a square "neighborhood" used by predictive repositioning
+DEMAND_HALF_LIFE_S = 600.0  # recent demand fades to half after 10 simulated minutes
 
 
 @dataclass
@@ -112,6 +114,8 @@ class Sim:
         self._w_list = [self.w[n] for n in self.nodes]
         self.depot = self.city.depot
         self._need: dict | None = None
+        self.zone_of = self._build_zones()
+        self.zone_demand: dict[int, float] = {z: 0.0 for z in set(self.zone_of.values())}
         self.t = 0.0
         self.next_req = 0
         self.pending: list[Request] = []
@@ -129,6 +133,26 @@ class Sim:
         v.fail_at_km = self._draw_failure_km()
         v.soc = self.rng.uniform(self.cfg.start_soc_min, 100.0)
         return v
+
+    # ---------------- neighborhoods ----------------
+    def _build_zones(self) -> dict:
+        """Chop the map into ~450 m square neighborhoods; returns node -> zone id."""
+        lat0 = min(self.g.nodes[n]["lat"] for n in self.nodes)
+        lon0 = min(self.g.nodes[n]["lon"] for n in self.nodes)
+        m_lat = 111_320.0
+        m_lon = m_lat * math.cos(math.radians(lat0))
+        cells: dict = {}
+        zone_of = {}
+        for n in self.nodes:
+            a = self.g.nodes[n]
+            key = (int((a["lat"] - lat0) * m_lat // ZONE_M), int((a["lon"] - lon0) * m_lon // ZONE_M))
+            zone_of[n] = cells.setdefault(key, len(cells))
+        return zone_of
+
+    def _decay_zone_demand(self) -> None:
+        f = 0.5 ** (self.cfg.dt / DEMAND_HALF_LIFE_S)
+        for z in self.zone_demand:
+            self.zone_demand[z] *= f
 
     # ---------------- charging ----------------
     def _place_stations(self) -> list:
@@ -244,6 +268,7 @@ class Sim:
         return 0.6 + 0.8 * math.exp(-((hr - 8.5) ** 2) / 1.2) + 0.7 * math.exp(-((hr - 17.5) ** 2) / 1.5)
 
     def _spawn_requests(self) -> None:
+        self._decay_zone_demand()
         lam = self.cfg.demand_per_min / 60.0 * self.cfg.dt * self.demand_multiplier()
         n = self.np.poisson(lam)
         for _ in range(n):
@@ -257,6 +282,7 @@ class Sim:
                 continue
             self.pending.append(Request(self.next_req, self.t, o, d))
             self.next_req += 1
+            self.zone_demand[self.zone_of[o]] += 1.0
 
     # ---------------- dispatch ----------------
     def _idle_vehicles(self):
