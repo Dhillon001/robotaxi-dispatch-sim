@@ -44,6 +44,9 @@ class Config:
     health_noise: float = 0.08
     service_threshold: float = 0.6
     start_hour: float = 7.0
+    # predictive repositioning limits
+    reposition_max_frac: float = 0.2   # at most this share of the fleet repositioning at once
+    reposition_max_s: float = 240.0    # never send a car farther than this many seconds away
     # battery / charging
     battery_range_km: float = 90.0   # full-charge range
     charge_below: float = 30.0       # idle cars below this % go charge
@@ -354,27 +357,35 @@ class Sim:
         return self.tt(v.node, node)
 
     def _reposition(self) -> None:
-        """Predictive: send an idle car to the busiest under-covered neighborhood.
+        """Predictive: send idle cars to the busiest under-covered neighborhoods.
 
         Looks at recent demand per neighborhood versus how many free cars are
         there. The neighborhood with the most recent demand that is short of
-        cars gets the nearest idle car from a neighborhood that has spare cars.
+        cars gets the nearest idle car from a neighborhood with spare cars.
+        Limits: at most `reposition_max_frac` of the fleet repositioning at
+        once, and no trip longer than `reposition_max_s`, to limit deadheading.
         """
-        idle = [v for v in self.vehicles if v.state == IDLE and not v.route and v.request is None]
-        if not idle:
-            return
-        gaps = self.zone_gaps()
-        short = [z for z, g in gaps.items() if g > 0.5]
-        if not short:
-            return
-        target_zone = max(short, key=lambda z: self.zone_demand[z])
-        spare = [v for v in idle if gaps[self.zone_of[v.node]] < -0.5]
-        if not spare:
-            return
-        target = max((n for n in self.nodes if self.zone_of[n] == target_zone), key=lambda n: self.w[n])
-        v = min(spare, key=lambda x: self.tt(x.node, target))
-        v.state = REPOSITION
-        self._assign_route(v, target)
+        cfg = self.cfg
+        room = max(1, int(cfg.reposition_max_frac * len(self.vehicles))) - sum(
+            1 for v in self.vehicles if v.state == REPOSITION)
+        tried: set = set()
+        while room > 0:
+            idle = [v for v in self.vehicles if v.state == IDLE and not v.route and v.request is None]
+            gaps = self.zone_gaps()
+            short = [z for z, g in gaps.items() if g > 0.5 and z not in tried]
+            if not idle or not short:
+                return
+            target_zone = max(short, key=lambda z: self.zone_demand[z])
+            tried.add(target_zone)
+            target = max((n for n in self.nodes if self.zone_of[n] == target_zone), key=lambda n: self.w[n])
+            spare = [v for v in idle if gaps[self.zone_of[v.node]] < -0.5
+                     and self.tt(v.node, target) <= cfg.reposition_max_s]
+            if not spare:
+                continue
+            v = min(spare, key=lambda x: self.tt(x.node, target))
+            v.state = REPOSITION
+            self._assign_route(v, target)
+            room -= 1
 
     # ---------------- maintenance ----------------
     def _predictive_maintenance(self) -> None:
