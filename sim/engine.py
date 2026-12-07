@@ -113,7 +113,6 @@ class Sim:
         self.w = self.city.w
         self._w_list = [self.w[n] for n in self.nodes]
         self.depot = self.city.depot
-        self._need: dict | None = None
         self.zone_of = self._build_zones()
         self.zone_demand: dict[int, float] = {z: 0.0 for z in set(self.zone_of.values())}
         self.t = 0.0
@@ -355,50 +354,27 @@ class Sim:
         return self.tt(v.node, node)
 
     def _reposition(self) -> None:
-        """Predictive: nudge a few idle cars toward under-served demand.
+        """Predictive: send an idle car to the busiest under-covered neighborhood.
 
-        Each node's 'need' is its demand weight share times fleet size; cars
-        move only if a nearby node (<=4 min away) is short of supply and their
-        own spot is already well covered. Capped per cycle to limit deadheading.
+        Looks at recent demand per neighborhood versus how many free cars are
+        there. The neighborhood with the most recent demand that is short of
+        cars gets the nearest idle car from a neighborhood that has spare cars.
         """
-        idle = [v for v in self.vehicles if v.state == IDLE and not v.route]
-        if len(idle) < 2:
+        idle = [v for v in self.vehicles if v.state == IDLE and not v.route and v.request is None]
+        if not idle:
             return
-        total_w = sum(self._w_list)
-        supply = {}
-        for v in self.vehicles:
-            if v.state in (IDLE, REPOSITION, TO_PICKUP):
-                tgt = v.route[-1] if v.route else v.node
-                supply[tgt] = supply.get(tgt, 0) + 1
-        n = len(self.vehicles)
-        nbr = self.city.neighborhoods(150.0)
-        if self._need is None:  # x3: neighborhoods overlap
-            self._need = {k: sum(self.w[j] for j in nbr[k]) / total_w * n * 3.0 for k in self.nodes}
-        need = self._need
-
-        def local_supply(k):
-            return sum(supply.get(j, 0) for j in nbr[k])
-
-        moved = 0
-        for v in idle:
-            if moved >= 3:
-                break
-            if local_supply(v.node) - need[v.node] < 0.6:
-                continue
-            best, best_gap = None, 0.6
-            for k in self.city.near(v.node, 300.0):
-                if k == v.node:
-                    continue
-                gap = need[k] - local_supply(k)
-                if gap > best_gap:
-                    best, best_gap = k, gap
-            if best is None:
-                continue
-            v.state = REPOSITION
-            self._assign_route(v, best)
-            supply[best] = supply.get(best, 0) + 1
-            supply[v.node] = supply.get(v.node, 0) - 1
-            moved += 1
+        gaps = self.zone_gaps()
+        short = [z for z, g in gaps.items() if g > 0.5]
+        if not short:
+            return
+        target_zone = max(short, key=lambda z: self.zone_demand[z])
+        spare = [v for v in idle if gaps[self.zone_of[v.node]] < -0.5]
+        if not spare:
+            return
+        target = max((n for n in self.nodes if self.zone_of[n] == target_zone), key=lambda n: self.w[n])
+        v = min(spare, key=lambda x: self.tt(x.node, target))
+        v.state = REPOSITION
+        self._assign_route(v, target)
 
     # ---------------- maintenance ----------------
     def _predictive_maintenance(self) -> None:
