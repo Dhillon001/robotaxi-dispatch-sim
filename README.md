@@ -12,7 +12,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![MapLibre](https://img.shields.io/badge/MapLibre%20GL-396CB2)
 ![OpenStreetMap](https://img.shields.io/badge/data-OpenStreetMap-7EBC6F?logo=openstreetmap&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-14%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-19%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 
@@ -30,7 +30,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 | 🔋 **Battery and charging** | Cars drain as they drive, route to the least-busy charger, queue for plugs and unplug at 90%. Every car's battery is visible. |
 | 📊 **Policy comparison** | One click runs all six policy combinations headless across several random seeds and highlights the winner. |
 | ⚡ **Fast** | Lazy, cached shortest-path routing keeps city-scale road graphs (thousands of intersections) responsive. |
-| ✅ **Tested** | 14 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
+| ✅ **Tested** | 19 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
 
 ---
 
@@ -168,16 +168,16 @@ for row in compare(hours=4, seeds=(1, 2, 3, 4, 5)): print(row)
 |---|---|---:|---:|---:|---:|---:|
 | nearest | reactive | 318 s | 708 s | 42.8% | 21.4 | 35.8 |
 | nearest | predictive | 328 s | 725 s | 43.6% | 17.8 | 47.2 |
-| **batch** | reactive | **122 s** | **261 s** | **32.4%** | 16.6 | **0.0** |
-| batch | predictive | 126 s | 261 s | 33.8% | **10.4** | 0.0 |
-| predictive | reactive | 122 s | 261 s | 32.4% | 16.6 | 0.0 |
-| predictive | predictive | 127 s | 265 s | 33.6% | 10.2 | 0.0 |
+| batch | reactive | 122 s | 261 s | **32.4%** | 16.6 | **0.0** |
+| batch | predictive | 126 s | 261 s | 33.8% | **10.4** | **0.0** |
+| predictive | reactive | **111 s** | **236 s** | 33.7% | 17.8 | **0.0** |
+| predictive | predictive | 128 s | 284 s | 34.3% | 11.4 | 0.2 |
 
 **What the numbers say**
 
 1. **Optimal batching is the big win.** Compared with greedy nearest-car dispatch, `batch` cuts average wait by about 62% (318 s to 122 s), cuts the 90th-percentile wait from 708 s to 261 s, reduces wasted driving by about 10 points, and eliminates riders giving up entirely.
 2. **Predictive maintenance cuts breakdowns by about 37%** (16.6 to 10.4 under `batch`), which means fewer stranded riders. The price is a few seconds of extra wait (122 s to 126 s), because cars spend time in planned service. Whether that trade is worth it depends on how costly a stranded rider is.
-3. **Demand-aware repositioning shows no benefit yet.** `predictive` dispatch matches `batch` almost exactly, because the simple heuristic rarely moves a car in the default scenario. That is an honest negative result and the first roadmap item below.
+3. **Demand-aware repositioning helps only a little.** `predictive` dispatch sends idle cars toward neighborhoods with lots of recent requests and few free cars. With reactive maintenance it cut average wait from 122 s to 111 s and p90 from 261 s to 236 s, but it adds about 1 point of deadhead driving, and with predictive maintenance it was slightly worse (126 s to 128 s). On 10 other seeds (6 to 15, `batch` + `reactive`) the gain shrank to about 2 s of average wait (124 s to 121 s), p90 was not better (281 s to 285 s) and deadhead rose by 2 points. So treat it as a small, uncertain gain, not a proven win. The settings were tuned on the same 5 seeds shown above, so those numbers are a bit optimistic.
 4. **Charging has a real fleet cost.** With a limited number of plugs, cars spend time charging and queuing, which is part of why waits are higher than a fleet with unlimited range would see (about 72 s average wait for `batch` + `reactive` with the battery model switched off, versus 122 s with it).
 
 ---
@@ -225,6 +225,7 @@ Defaults live in `Config` (`sim/engine.py`). The most useful knobs are also expo
 | `weibull_shape`, `weibull_scale_km` | 2.2, 90 | Failure curve (wear-out behavior) |
 | `repair_mean_s` | 900 | Average repair time |
 | `service_threshold` | 0.6 | Predictive maintenance triggers at this wear estimate |
+| `reposition_max_frac`, `reposition_max_s` | 0.1, 240 | `predictive` dispatch: max share of fleet repositioning at once, and longest reposition drive (s) |
 | `battery_range_km` | 90 | Range on a full battery |
 | `charge_below`, `charge_to` | 30, 90 | Charge trigger and target (%) |
 | `charge_minutes` | 45 | Time to charge 0 to 100% |
@@ -267,12 +268,13 @@ robotaxi-dispatch-sim/
 - Travel times come from speed limits (at 75%), with no live traffic, signals or turn penalties.
 - Roads are drawn as straight segments between intersections, so cars cut corners slightly on curvy streets.
 - One shared simulation per server process (fine for a demo, not for many simultaneous viewers).
-- The `predictive` dispatch repositioning heuristic currently has no measurable effect.
+- The `predictive` dispatch repositioning gives only a small, noisy gain (see Results). It reacts to recent demand and does not forecast it.
 
 **Roadmap**
 
 - [x] Chase camera: pick any car by number and follow it turn by turn
-- [ ] Fix and tune the repositioning heuristic, then try a learned demand forecast
+- [x] Fix and tune the repositioning heuristic
+- [ ] Try a learned demand forecast for repositioning
 - [ ] Split-screen race: two strategies on identical demand with a live scoreboard
 - [ ] Click-to-place charging stations and a what-if analysis of charger count
 - [ ] Real demand data and traffic-aware travel times
