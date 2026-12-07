@@ -129,6 +129,8 @@ class Sim:
         self.stations = self._place_stations()
         self._last_batch = -1e9
         self.events: list[str] = []
+        self.series: list[dict] = []          # one metrics sample per simulated minute (for charts)
+        self._minute_waits: list[float] = []  # pickup waits seen since the last sample
 
     # ---------------- helpers ----------------
     def _new_vehicle(self, i: int) -> Vehicle:
@@ -320,6 +322,7 @@ class Sim:
     def _begin_ride(self, v: Vehicle) -> None:
         r = v.request
         r.picked_at = self.t
+        self._minute_waits.append(self.t - r.t)
         v.state = RIDING
         self._assign_route(v, r.dest)
 
@@ -503,6 +506,19 @@ class Sim:
                 elif v.state == TO_CHARGER:
                     self._arrive(v)
         self.t += cfg.dt
+        if int(self.t) % 60 == 0:
+            self._record_sample()
+
+    def _record_sample(self) -> None:
+        waits, self._minute_waits = self._minute_waits, []
+        self.series.append({
+            "t": self.t,
+            "avg_wait_s": round(sum(waits) / len(waits), 1) if waits else 0.0,  # riders picked up this minute
+            "riders_waiting": len(self.pending),
+            "active_cars": sum(1 for v in self.vehicles if v.state not in (DOWN, SERVICE, CHARGING, TO_CHARGER)),
+            "avg_battery": round(sum(v.soc for v in self.vehicles) / len(self.vehicles), 1),
+            "charging": sum(1 for v in self.vehicles if v.state == CHARGING and v.plugged),
+        })
 
     def run(self, seconds: float) -> "Sim":
         end = self.t + seconds

@@ -101,3 +101,13 @@ def test_predictive_results_differ_from_batch_and_are_deterministic():
     run = lambda d: Sim(Config(dispatch=d, seed=4, demand_per_min=1.5)).run(3600).metrics()
     assert run("predictive") == run("predictive")
     assert run("predictive") != run("batch")
+
+
+def test_metrics_series_has_one_sample_per_simulated_minute():
+    s = Sim(Config(seed=1, n_vehicles=10)).run(600)
+    assert len(s.series) == 10
+    assert [p["t"] for p in s.series] == [60.0 * i for i in range(1, 11)]
+    keys = {"t", "avg_wait_s", "riders_waiting", "active_cars", "avg_battery", "charging"}
+    assert all(set(p) == keys for p in s.series)
+    assert all(0 <= p["avg_battery"] <= 100 and 0 <= p["active_cars"] <= 10 for p in s.series)
+    assert Sim(Config(seed=1, n_vehicles=10)).run(600).series == s.series
