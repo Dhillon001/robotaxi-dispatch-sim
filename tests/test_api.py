@@ -18,3 +18,12 @@ def test_cities_and_bad_city():
     assert c.post("/api/reset?city=nope").status_code == 404
     r = c.post("/api/reset?city=grid").json()
     assert r["city"]["nodes"] > 50
+
+
+def test_history_returns_one_sample_per_simulated_minute():
+    c.post("/api/reset?city=grid&n_vehicles=8")
+    assert c.get("/api/history").json() == {"series": []}
+    c.post("/api/step?seconds=180")
+    series = c.get("/api/history").json()["series"]
+    assert [p["t"] for p in series] == [60, 120, 180]
+    assert {"avg_wait_s", "riders_waiting", "active_cars", "avg_battery", "charging"} <= set(series[0])

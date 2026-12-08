@@ -52,6 +52,11 @@ def get_state():
     return state["sim"].snapshot()
 
 
+@app.get("/api/history")
+def history():
+    return {"series": state["sim"].series}  # one sample per simulated minute
+
+
 @app.get("/api/compare")
 def run_compare(hours: float = 3.0, n_vehicles: int = 30, demand_per_min: float = 3.4):
     return compare(hours=min(hours, 8), seeds=(1, 2, 3), city=state["sim"].city,
