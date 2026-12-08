@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import csv
+import io
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -55,6 +57,21 @@ def get_state():
 @app.get("/api/history")
 def history():
     return {"series": state["sim"].series}  # one sample per simulated minute
+
+
+@app.get("/api/export.csv")
+def export_csv():
+    sim = state["sim"]
+    out = io.StringIO()
+    w = csv.writer(out)
+    # two tables separated by a blank line: the per-minute series, then the final metrics
+    w.writerow(["t", "avg_wait_s", "riders_waiting", "active_cars", "avg_battery", "charging"])
+    w.writerows(p.values() for p in sim.series)
+    w.writerow([])
+    w.writerow(["metric", "value"])
+    w.writerows(sim.metrics().items())
+    return Response(out.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="robotaxi_metrics.csv"'})
 
 
 @app.get("/api/compare")

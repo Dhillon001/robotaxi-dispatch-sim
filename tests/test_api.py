@@ -1,3 +1,5 @@
+import csv
+
 from fastapi.testclient import TestClient
 from app.main import app
 
@@ -27,3 +29,17 @@ def test_history_returns_one_sample_per_simulated_minute():
     series = c.get("/api/history").json()["series"]
     assert [p["t"] for p in series] == [60, 120, 180]
     assert {"avg_wait_s", "riders_waiting", "active_cars", "avg_battery", "charging"} <= set(series[0])
+
+
+def test_export_csv_has_series_and_final_metrics():
+    c.post("/api/reset?city=grid&n_vehicles=8")
+    c.post("/api/step?seconds=180")
+    r = c.get("/api/export.csv")
+    assert r.headers["content-type"].startswith("text/csv")
+    assert "attachment" in r.headers["content-disposition"]
+    series, final = r.text.replace("\r\n", "\n").split("\n\n")
+    rows = list(csv.DictReader(series.splitlines()))
+    history = c.get("/api/history").json()["series"]
+    assert [{k: float(v) for k, v in row.items()} for row in rows] == history
+    metrics = dict(list(csv.reader(final.splitlines()))[1:])
+    assert float(metrics["t_s"]) == 180 and "served" in metrics
