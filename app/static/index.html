@@ -69,6 +69,8 @@
   .chart h3 { margin:12px 0 2px; font-size:12px; font-weight:600; display:flex; justify-content:space-between; gap:8px; }
   .chart h3 b { font-variant-numeric:tabular-nums; }
   .chart p { margin:0; font-size:11px; color:var(--mut); }
+  .chart .key { display:flex; gap:12px; margin-top:3px; font-size:11px; color:var(--mut); }
+  .chart .key i { display:inline-block; width:12px; height:3px; border-radius:2px; margin-right:5px; vertical-align:middle; }
   .chart svg { display:block; width:100%; height:96px; overflow:visible; touch-action:pan-y; }
   .chart text { font-size:10px; fill:var(--mut); font-variant-numeric:tabular-nums; }
   .chart line { stroke:var(--line); stroke-width:1; }
@@ -625,6 +627,9 @@ function drawUI(s) {
 const CHARTS = [
   {title: "Average wait", note: "Riders picked up in each minute (0 if none)", unit: " s", series: [{key: "avg_wait_s", color: "--s1"}]},
   {title: "Riders waiting", note: "At the end of each minute", unit: "", series: [{key: "riders_waiting", color: "--s1"}]},
+  {title: "Average battery", note: "Mean charge across the whole fleet", unit: "%", max: 100, series: [{key: "avg_battery", color: "--s1"}]},
+  {title: "Fleet state", note: "In service: not broken, in maintenance, charging or heading to charge", unit: "",
+   series: [{key: "active_cars", color: "--s1", name: "In service"}, {key: "charging", color: "--s2", name: "Plugged in"}]},
 ];
 let history_ = [], hoverAt = null;   // hoverAt: 0..1 position across the time axis, shared by all charts
 const clockAt = t => `${String(Math.floor(7 + t / 3600) % 24).padStart(2, "0")}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}`;
@@ -659,7 +664,7 @@ function drawCharts() {
   });
 }
 function buildCharts() {
-  $("chartList").innerHTML = CHARTS.map(c => `<div class="chart"><h3>${c.title}<b></b></h3><p>${c.note}</p><svg role="img" aria-label="${c.title} over time"></svg></div>`).join("");
+  $("chartList").innerHTML = CHARTS.map(c => `<div class="chart"><h3>${c.title}<b></b></h3><p>${c.note}</p>${c.series.length > 1 ? `<div class="key">${c.series.map(s => `<span><i style="background:var(${s.color})"></i>${s.name}</span>`).join("")}</div>` : ""}<svg role="img" aria-label="${c.title} over time"></svg></div>`).join("");
   $("chartList").querySelectorAll("svg").forEach(svg => {
     svg.addEventListener("pointermove", e => {
       const r = svg.getBoundingClientRect();          // 28 and 6 match the plot's left and right margins
