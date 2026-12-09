@@ -28,6 +28,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 | 🧠 **Three dispatch strategies** | Greedy nearest-car, batched optimal assignment (Hungarian algorithm) and demand-aware repositioning. |
 | 🔧 **Reliability model** | Each car wears out and fails on a Weibull curve. A failure strands the rider. Compare reactive repair with predictive maintenance. |
 | 🔋 **Battery and charging** | Cars drain as they drive, route to the least-busy charger, queue for plugs and unplug at 90%. Every car's battery is visible. |
+| 📈 **Live charts** | Average wait, riders waiting, battery and fleet state for each simulated minute, drawn in the sidebar, with a one-click CSV export. |
 | 📊 **Policy comparison** | One click runs all six policy combinations headless across several random seeds and highlights the winner. |
 | ⚡ **Fast** | Lazy, cached shortest-path routing keeps city-scale road graphs (thousands of intersections) responsive. |
 | ✅ **Tested** | 22 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
@@ -112,8 +113,8 @@ Base URL: `http://localhost:8000`. Responses are JSON, except the web app and th
 | `GET` | `/api/graph` | | The active city's road network as GeoJSON |
 | `POST` | `/api/step` | `seconds` (default 10, max 300) | Advances the simulation, returns a snapshot |
 | `GET` | `/api/state` | | The current snapshot without advancing |
-| `GET` | `/api/history` | | `{"series": [...]}`: one sample per simulated minute since the last reset (`t`, `avg_wait_s`, `riders_waiting`, `active_cars`, `avg_battery`, `charging`) |
-| `GET` | `/api/export.csv` | | CSV download: the per-minute series, a blank line, then the final metrics |
+| `GET` | `/api/history` | | `{"series": [...]}`: one sample per simulated minute since the last reset (`t`, `avg_wait_s`, `riders_waiting`, `active_cars`, `avg_battery`, `charging`). Feeds the Charts panel |
+| `GET` | `/api/export.csv` | | CSV download: the per-minute series, a blank line, then the final metrics. Used by the **Export CSV** button |
 | `GET` | `/api/compare` | `hours` (max 8), `n_vehicles`, `demand_per_min` | Headless comparison of all 6 policy combinations over 3 seeds |
 
 **Example**
@@ -209,6 +210,8 @@ Open **http://localhost:8000**. Keep the terminal window open while you use the 
 | Car number box (or click a car) | Chase camera: rides along with that car, with a turn-by-turn card. Esc to stop |
 | Satellite | Switch the real-city map to aerial imagery |
 | Sun / moon button | Light and dark themes |
+| Charts | Open the panel to see trends since the last reset; hover to read a minute's values |
+| Export CSV | Download the per-minute series and final metrics (inside the Charts panel) |
 | Run headless comparison | Compare all policy combinations |
 | Hover a car, click a charger or a car in the list | Inspect or fly to it |
 
