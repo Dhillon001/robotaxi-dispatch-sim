@@ -47,7 +47,8 @@
   h2:first-child { margin-top:0; }
   label { display:block; margin:8px 0 3px; color:var(--mut); font-size:12px; }
   select,input { width:100%; padding:7px 9px; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:8px; font:inherit; }
-  button.btn { width:100%; padding:8px 10px; margin-top:10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:600 13px inherit; cursor:pointer; }
+  a.btn { display:block; text-align:center; text-decoration:none; }
+  .btn { width:100%; padding:8px 10px; margin-top:10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:600 13px inherit; cursor:pointer; }
   button.btn.pri { background:var(--acc); color:var(--acc-fg); border-color:transparent; }
   button.btn:hover { filter:brightness(1.06); }
   button.btn:disabled { opacity:.6; cursor:progress; }
@@ -177,6 +178,7 @@
       <summary>Charts</summary>
       <p id="chartsEmpty" style="font-size:12px;color:var(--mut)">Charts appear after the first simulated minute.</p>
       <div id="chartList"></div>
+      <a class="btn" id="csv" href="/api/export.csv" download title="Per-minute series and final metrics since the last reset">Export CSV</a>
     </details>
 
     <h2>Charging stations</h2>
