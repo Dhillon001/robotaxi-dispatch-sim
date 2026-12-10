@@ -14,7 +14,16 @@ from sim.engine import DISPATCH, MAINT, Config, Sim, compare
 STATIC = Path(__file__).parent / "static"
 DEFAULT_CITY = "san_francisco"
 app = FastAPI(title="Robotaxi Dispatch Simulator")
-state: dict = {"sim": Sim(Config())}
+state: dict = {"sim": Sim(Config()), "sim_b": None}  # sim_b is only set during a race
+
+
+def load_city(city: str):
+    try:
+        return get_city(city)  # first use of a real city downloads OSM roads (cached afterwards)
+    except KeyError:
+        raise HTTPException(404, f"Unknown city '{city}'")
+    except Exception as e:
+        raise HTTPException(502, f"Could not load roads for '{city}': {e}. Real cities need internet on first load.")
 
 
 @app.get("/api/config")
@@ -27,15 +36,25 @@ def get_config():
 @app.post("/api/reset")
 def reset(dispatch: str = "nearest", maintenance: str = "reactive", n_vehicles: int = 30,
           demand_per_min: float = 3.4, seed: int = 1, city: str = DEFAULT_CITY):
-    try:
-        c = get_city(city)  # first use of a real city downloads OSM roads (cached afterwards)
-    except KeyError:
-        raise HTTPException(404, f"Unknown city '{city}'")
-    except Exception as e:
-        raise HTTPException(502, f"Could not load roads for '{city}': {e}. Real cities need internet on first load.")
+    c = load_city(city)
+    state["sim_b"] = None
     state["sim"] = Sim(Config(dispatch=dispatch, maintenance=maintenance, n_vehicles=n_vehicles,
                               demand_per_min=demand_per_min, seed=seed), c)
     return {"ok": True, "city": c.info()}
+
+
+@app.post("/api/race/start")
+def race_start(dispatch_a: str = "nearest", maintenance_a: str = "reactive",
+               dispatch_b: str = "batch", maintenance_b: str = "reactive", n_vehicles: int = 30,
+               demand_per_min: float = 3.4, seed: int = 1, city: str = DEFAULT_CITY):
+    strategies = {"a": (dispatch_a, maintenance_a), "b": (dispatch_b, maintenance_b)}
+    if any(d not in DISPATCH or m not in MAINT for d, m in strategies.values()):
+        raise HTTPException(422, f"dispatch must be one of {DISPATCH}, maintenance one of {MAINT}")
+    c = load_city(city)
+    sims = {k: Sim(Config(dispatch=d, maintenance=m, n_vehicles=n_vehicles, demand_per_min=demand_per_min,
+                          seed=seed, separate_demand=True), c) for k, (d, m) in strategies.items()}
+    state["sim"], state["sim_b"] = sims["a"], sims["b"]  # slot A is the sim the other endpoints show
+    return {"ok": True, "city": c.info(), "a": sims["a"].cfg.__dict__, "b": sims["b"].cfg.__dict__}
 
 
 @app.get("/api/graph")

@@ -1,7 +1,7 @@
 import csv
 
 from fastapi.testclient import TestClient
-from app.main import app
+from app.main import app, state
 
 c = TestClient(app)
 
@@ -43,3 +43,41 @@ def test_export_csv_has_series_and_final_metrics():
     assert [{k: float(v) for k, v in row.items()} for row in rows] == history
     metrics = dict(list(csv.reader(final.splitlines()))[1:])
     assert float(metrics["t_s"]) == 180 and "served" in metrics
+
+
+def test_race_with_identical_settings_gives_identical_results():
+    r = c.post("/api/race/start?city=grid&n_vehicles=8&dispatch_a=batch&dispatch_b=batch"
+               "&maintenance_a=predictive&maintenance_b=predictive&seed=7").json()
+    assert r["a"] == r["b"]
+    a, b = state["sim"], state["sim_b"]
+    assert a is not b
+    a.run(1800)
+    b.run(1800)
+    assert a.metrics() == b.metrics() and a.snapshot() == b.snapshot()
+
+
+def test_race_strategies_get_separate_sims_with_the_same_demand():
+    r = c.post("/api/race/start?city=grid&n_vehicles=8&dispatch_a=nearest&dispatch_b=batch"
+               "&maintenance_b=predictive&demand_per_min=2&seed=3").json()
+    assert (r["a"]["dispatch"], r["b"]["dispatch"]) == ("nearest", "batch")
+    a, b = state["sim"], state["sim_b"]
+    riders = ({}, {})
+    for sim, seen in zip((a, b), riders):
+        for _ in range(1800):  # one simulated hour, noting every rider as they appear
+            sim.step()
+            waiting = sim.pending + [v.request for v in sim.vehicles if v.request]
+            seen.update({q.id: (q.t, q.origin, q.dest) for q in waiting})
+    shared = riders[0].keys() & riders[1].keys()  # an instant pickup and dropoff could hide one
+    assert a.next_req == b.next_req > 50 and len(shared) > 50
+    assert all(riders[0][i] == riders[1][i] for i in shared)
+    assert a.metrics() != b.metrics()
+
+
+def test_race_rejects_bad_input_and_reset_ends_it():
+    c.post("/api/race/start?city=grid&n_vehicles=8")
+    running = state["sim"], state["sim_b"]
+    assert c.post("/api/race/start?city=grid&dispatch_b=nope").status_code == 422
+    assert c.post("/api/race/start?city=nope").status_code == 404
+    assert (state["sim"], state["sim_b"]) == running  # a rejected request changes nothing
+    c.post("/api/reset?city=grid&n_vehicles=8")
+    assert state["sim_b"] is None

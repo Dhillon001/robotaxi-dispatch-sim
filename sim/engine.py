@@ -45,6 +45,8 @@ class Config:
     health_noise: float = 0.08
     service_threshold: float = 0.6
     start_hour: float = 7.0
+    # give riders their own random stream, so demand does not depend on the policies
+    separate_demand: bool = False
     # predictive repositioning limits
     reposition_max_frac: float = 0.1   # at most this share of the fleet repositioning at once
     reposition_max_s: float = 240.0    # never send a car farther than this many seconds away
@@ -111,6 +113,10 @@ class Sim:
         assert self.cfg.dispatch in DISPATCH and self.cfg.maintenance in MAINT
         self.rng = random.Random(self.cfg.seed)
         self.np = np.random.default_rng(self.cfg.seed)
+        self.demand_rng, self.demand_np = self.rng, self.np
+        if self.cfg.separate_demand:
+            self.demand_rng = random.Random(f"demand-{self.cfg.seed}")
+            self.demand_np = np.random.default_rng([self.cfg.seed, 1])
         self.city = city or get_city("grid")
         self.g = self.city.g
         self.nodes = self.city.nodes
@@ -292,13 +298,13 @@ class Sim:
     def _spawn_requests(self) -> None:
         self._decay_zone_demand()
         lam = self.cfg.demand_per_min / 60.0 * self.cfg.dt * self.demand_multiplier()
-        n = self.np.poisson(lam)
+        n = self.demand_np.poisson(lam)
         for _ in range(n):
-            o = self.rng.choices(self.nodes, weights=self._w_list)[0]
-            d = self.rng.choices(self.nodes, weights=self._w_list)[0]
+            o = self.demand_rng.choices(self.nodes, weights=self._w_list)[0]
+            d = self.demand_rng.choices(self.nodes, weights=self._w_list)[0]
             tries = 0
             while (d == o or self.city.straight_m(o, d) < 350) and tries < 20:
-                d = self.rng.choices(self.nodes, weights=self._w_list)[0]
+                d = self.demand_rng.choices(self.nodes, weights=self._w_list)[0]
                 tries += 1
             if d == o:
                 continue
