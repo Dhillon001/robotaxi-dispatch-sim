@@ -81,3 +81,23 @@ def test_race_rejects_bad_input_and_reset_ends_it():
     assert (state["sim"], state["sim_b"]) == running  # a rejected request changes nothing
     c.post("/api/reset?city=grid&n_vehicles=8")
     assert state["sim_b"] is None
+
+
+def test_race_step_advances_both_sims_and_reports_a_scoreboard():
+    c.post("/api/race/start?city=grid&n_vehicles=8&dispatch_a=nearest&dispatch_b=batch&demand_per_min=3&seed=2")
+    for _ in range(4):
+        r = c.post("/api/race/step?seconds=300").json()
+    assert r["a"]["t"] == r["b"]["t"] == 1200
+    assert state["sim"].t == state["sim_b"].t == 1200
+    board = r["scoreboard"]
+    for k, snap in (("a", r["a"]), ("b", r["b"])):
+        assert set(board[k]) == {"avg_wait_s", "served", "abandoned", "failures"}
+        assert board[k]["served"] == snap["metrics"]["served"]
+    expected = "a" if board["a"]["avg_wait_s"] < board["b"]["avg_wait_s"] else "b"
+    assert board["leader"] in (expected, "tie")
+    assert c.post("/api/race/step?seconds=99999").json()["b"]["t"] == 1500  # capped at 300 s per call
+
+
+def test_race_step_needs_a_race():
+    c.post("/api/reset?city=grid&n_vehicles=8")
+    assert c.post("/api/race/step").status_code == 409

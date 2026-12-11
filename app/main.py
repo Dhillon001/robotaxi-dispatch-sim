@@ -57,6 +57,22 @@ def race_start(dispatch_a: str = "nearest", maintenance_a: str = "reactive",
     return {"ok": True, "city": c.info(), "a": sims["a"].cfg.__dict__, "b": sims["b"].cfg.__dict__}
 
 
+@app.post("/api/race/step")
+def race_step(seconds: float = 10.0):
+    a, b = state["sim"], state["sim_b"]
+    if b is None:
+        raise HTTPException(409, "No race is running. Start one with POST /api/race/start")
+    seconds = min(seconds, 300)
+    a.run(seconds)  # both sims advance by the same amount, so the race stays in lockstep
+    b.run(seconds)
+    ma, mb = a.metrics(), b.metrics()
+    board = {k: {m: x[m] for m in ("avg_wait_s", "served", "abandoned", "failures")}
+             for k, x in (("a", ma), ("b", mb))}
+    wa, wb = ma["avg_wait_s"], mb["avg_wait_s"]
+    board["leader"] = "tie" if wa == wb or not (ma["served"] and mb["served"]) else ("a" if wa < wb else "b")
+    return {"a": a.snapshot(), "b": b.snapshot(), "scoreboard": board}  # leader = lower average wait
+
+
 @app.get("/api/graph")
 def graph():
     return state["sim"].graph_geojson()

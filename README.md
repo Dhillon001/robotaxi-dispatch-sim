@@ -12,7 +12,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![MapLibre](https://img.shields.io/badge/MapLibre%20GL-396CB2)
 ![OpenStreetMap](https://img.shields.io/badge/data-OpenStreetMap-7EBC6F?logo=openstreetmap&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-25%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-27%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 
@@ -31,7 +31,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 | 📈 **Live charts** | Average wait, riders waiting, battery and fleet state for each simulated minute, drawn in the sidebar, with a one-click CSV export. |
 | 📊 **Policy comparison** | One click runs all six policy combinations headless across several random seeds and highlights the winner. |
 | ⚡ **Fast** | Lazy, cached shortest-path routing keeps city-scale road graphs (thousands of intersections) responsive. |
-| ✅ **Tested** | 25 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
+| ✅ **Tested** | 27 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
 
 ---
 
@@ -111,6 +111,7 @@ Base URL: `http://localhost:8000`. Responses are JSON, except the web app and th
 | `GET` | `/api/config` | | Available policies, cities, default city, current config |
 | `POST` | `/api/reset` | `city`, `dispatch`, `maintenance`, `n_vehicles`, `demand_per_min`, `seed` | Creates a new simulation. Returns city info. `404` unknown city, `502` roads failed to load |
 | `POST` | `/api/race/start` | `dispatch_a`, `maintenance_a`, `dispatch_b`, `maintenance_b`, `city`, `n_vehicles`, `demand_per_min`, `seed` | Creates two simulations with identical riders for a strategy race. The other endpoints show A. `422` unknown strategy, `404` / `502` as for reset |
+| `POST` | `/api/race/step` | `seconds` (default 10, max 300) | Advances both race sims by the same time. Returns `a` and `b` snapshots and a `scoreboard` (avg wait, served, abandoned, failures for each, and the `leader`, the lower average wait or `tie`). `409` if no race is running |
 | `GET` | `/api/graph` | | The active city's road network as GeoJSON |
 | `POST` | `/api/step` | `seconds` (default 10, max 300) | Advances the simulation, returns a snapshot |
 | `GET` | `/api/state` | | The current snapshot without advancing |
