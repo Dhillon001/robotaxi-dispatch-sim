@@ -148,7 +148,17 @@
   .maplibregl-ctrl-attrib a { color:var(--mut) !important; }
   :root[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter:invert(1); }
 
-  body.race .solo, body.race #followctl, #racePanel { display:none; }
+  #board { display:none; grid-template-columns:1fr 1fr; gap:10px; padding:12px 18px; }
+  .side { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:9px 14px; box-shadow:var(--shadow); min-width:0; }
+  .side h3 { margin:0 0 5px; font-size:13px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:4px 8px; min-height:21px; }
+  .side h3 em { font-style:normal; font-size:11px; padding:2px 9px; border-radius:999px; background:var(--riding); color:#06140c; white-space:nowrap; }
+  .side .nums { display:flex; flex-wrap:wrap; gap:4px 28px; }
+  .side .nums b { display:block; font-size:22px; line-height:1.1; font-variant-numeric:tabular-nums; }
+  .side .nums span { font-size:11px; color:var(--mut); text-transform:uppercase; letter-spacing:.05em; }
+  .side.lead { border-color:var(--riding); box-shadow:0 0 0 1px var(--riding); background:color-mix(in srgb,var(--riding) 12%,var(--panel)); }
+  .panelabel.lead { border-color:var(--riding); box-shadow:0 0 0 1px var(--riding); }
+  body.race .solo, body.race #followctl, body.race #strip, #racePanel { display:none; }
+  body.race #board { display:grid; }
   body.race #racePanel { display:block; }
   @media (max-width:820px) { main { grid-template-columns:1fr; grid-template-rows:auto 62vh; } aside { border-right:0; border-bottom:1px solid var(--line); }
     body.race #map { right:0; bottom:50%; } #mapB { left:0; top:50%; border-left:0; border-top:2px solid var(--line); }
@@ -167,6 +177,7 @@
 </header>
 
 <section id="strip"></section>
+<section id="board" aria-label="Race scoreboard"></section>
 
 <main>
   <aside>
@@ -604,6 +615,16 @@ function animate(m, cars, waiting, now) {   // one frame of one map
   const rs = m.getSource("riders");
   if (rs) rs.setData(fc(waiting.map(r => point(r, {p: ((now / 1500) + r.id * .37) % 1}))));
 }
+function drawBoard(b) {                      // b: the race scoreboard, or null before the first reply
+  $("board").innerHTML = ["a", "b"].map(k => {
+    const K = k.toUpperCase(), x = b && b[k], lead = b && b.leader === k;
+    $("label" + K).classList.toggle("lead", !!lead);
+    const num = (label, val) => `<div><b>${x ? val() : "–"}</b><span>${label}</span></div>`;
+    return `<div class="side${lead ? " lead" : ""}" data-side="${k}"><h3>${$("label" + K).textContent || "Strategy " + K}${lead ? "<em>Leading · shorter wait</em>" : ""}</h3>
+      <div class="nums">${num("Avg wait", () => Math.round(x.avg_wait_s) + "s")}${num("Served", () => x.served)}${num("Abandoned", () => x.abandoned)}${num("Failures", () => x.failures)}</div></div>`;
+  }).join("");
+}
+function raceUpdate(r) { ingest(r.a); showB(r.b); drawBoard(r.scoreboard); }
 function ingest(s) {
   const now = performance.now(); pollDur = Math.max(120, Math.min(900, now - lastPoll)); lastPoll = now; last = s;
   vehicleInfo = new Map(s.vehicles.map(v => [v.id, v]));
@@ -796,13 +817,13 @@ async function doReset() {
     const r = await api(race ? "/api/race/start?" + raceQuery(q) : "/api/reset?" + q, {method: "POST"});
     info.style.color = ""; info.textContent = `${r.city.nodes.toLocaleString()} intersections · ${r.city.edges.toLocaleString()} road segments`;
     stopFollow(); clearStations(); lastB = null;
-    if (race) { await ensureMapB(); mapB.resize(); $("labelA").textContent = "A · " + $("stratA").selectedOptions[0].text; $("labelB").textContent = "B · " + $("stratB").selectedOptions[0].text; }
+    if (race) { await ensureMapB(); mapB.resize(); $("labelA").textContent = "A · " + $("stratA").selectedOptions[0].text; $("labelB").textContent = "B · " + $("stratB").selectedOptions[0].text; drawBoard(null); }
     map.resize(); realCity = real; $("bsat").style.display = real ? "" : "none"; $("bsat").classList.toggle("on", satellite); disp.clear(); dispB.clear(); riders = []; ridersB = []; routesFC = {type: "FeatureCollection", features: []};
     roadsGeo = await api("/api/graph"); bounds = geoBounds(roadsGeo);
     await applyStyles();
     set3dQuiet(real);
     map.fitBounds(bounds, {padding: 60, pitch: real ? 58 : 0, bearing: real ? -22 : 0, duration: 1800, maxZoom: 17});
-    if (race) { const s = await api("/api/race/step?seconds=0", {method: "POST"}); ingest(s.a); showB(s.b); }
+    if (race) raceUpdate(await api("/api/race/step?seconds=0", {method: "POST"}));
     else ingest(await api("/api/state"));
     history_ = []; drawCharts(); refreshCharts();
     ok = true;
@@ -820,7 +841,7 @@ async function loop() {
       busy = true;
       try {
         const at = epoch, s = await api(`/api/${race ? "race/" : ""}step?seconds=${+$("speed").value * 0.25}`, {method: "POST"});
-        if (at === epoch) { if (race) { ingest(s.a); showB(s.b); } else ingest(s); }
+        if (at === epoch) (race ? raceUpdate : ingest)(s);
       } catch (e) {} finally { busy = false; }
     }
     await new Promise(r => setTimeout(r, 220));
@@ -831,10 +852,10 @@ $("reset").onclick = doReset;
 $("city").onchange = doReset;
 function setRace(on) {
   stopFollow(); map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
-  race = on; document.body.classList.toggle("race", on); map.resize();
+  race = on; document.body.classList.toggle("race", on); if (on) drawBoard(null); map.resize();
   $("raceBtn").classList.toggle("pri", on); $("raceBtn").setAttribute("aria-pressed", on); $("raceBtn").textContent = `Race mode: ${on ? "on" : "off"}`;
 }
-$("raceBtn").onclick = () => { setRace(!race); doReset(); };
+$("raceBtn").onclick = async () => { setRace(!race); if (!(await doReset()) && race) setRace(false); };   // back out if it can't start
 $("stratA").onchange = $("stratB").onchange = doReset;
 $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; };
 $("cmp").onclick = async () => {
