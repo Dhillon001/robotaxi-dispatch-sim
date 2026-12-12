@@ -379,6 +379,7 @@ async function applyStyle(m) {
 }
 async function applyStyles() {
   await Promise.all((race && mapB ? [map, mapB] : [map]).map(applyStyle));
+  const routes = map.getSource("routes"); if (routes) routes.setData(routesFC);   // keep route lines when restyled while paused
   if (race && lastB) showB(lastB);
   $("hud").style.display = styleNote ? "block" : "none"; $("hud").textContent = styleNote;
 }
@@ -449,7 +450,8 @@ bindGestures(map); bindHover(map, () => vehicleInfo);
 
 /* ---- race mode: a second map for strategy B, camera locked to the first ---- */
 let mapB = null, lastB = null, infoB = new Map(), syncing = false;
-const stationMarkersB = new Map();
+const stationMarkersB = new Map(), dispB = new Map();
+let ridersB = [];
 function syncCamera(from, to) {
   if (!race || syncing || !to) return;
   syncing = true;
@@ -468,13 +470,10 @@ async function ensureMapB() {
 const fc = features => ({type: "FeatureCollection", features});
 const point = (p, props) => ({type: "Feature", properties: props, geometry: {type: "Point", coordinates: [p.lon, p.lat]}});
 const routeLines = vs => fc(vs.filter(v => v.route && v.route.length > 1).map(v => ({type: "Feature", properties: {state: v.state}, geometry: {type: "LineString", coordinates: v.route}})));
-function showB(s) {                                   // strategy B's cars, routes, riders and chargers
-  lastB = s; infoB = new Map(s.vehicles.map(v => [v.id, v]));
+function showB(s) {                                   // strategy B's snapshot; frame() animates it like A's
+  track(dispB, s.vehicles, performance.now()); ridersB = s.pending; lastB = s; infoB = new Map(s.vehicles.map(v => [v.id, v]));
   updateStations(s.stations || [], mapB, stationMarkersB);
-  if (!mapB.getSource("cars")) return;
-  mapB.getSource("cars").setData(fc(s.vehicles.map(v => point(v, {id: v.id, state: v.state, heading: v.heading}))));
-  mapB.getSource("routes").setData(routeLines(s.vehicles));
-  mapB.getSource("riders").setData(fc(s.pending.map(r => point(r, {p: 0}))));
+  const src = mapB.getSource("routes"); if (src) src.setData(routeLines(s.vehicles));
 }
 
 /* camera controls */
@@ -583,36 +582,42 @@ window.addEventListener("keydown", e => { if (e.key === "Escape") stopFollow(); 
 const disp = new Map();   // id -> interpolation record
 let lastPoll = performance.now(), pollDur = 300, riders = [], routesFC = {type: "FeatureCollection", features: []}, last = null;
 
+function track(cars, vehicles, now) {        // aim each car at its new position, starting from where it is drawn
+  const seen = new Set();
+  vehicles.forEach(v => {
+    seen.add(v.id); let d = cars.get(v.id);
+    if (!d) { d = {x: v.lon, y: v.lat, h: v.heading}; cars.set(v.id, d); }
+    Object.assign(d, {x0: d.x, y0: d.y, h0: d.h, x1: v.lon, y1: v.lat, h1: v.heading, t0: now, state: v.state, id: v.id});
+  });
+  for (const id of cars.keys()) if (!seen.has(id)) cars.delete(id);
+}
+function animate(m, cars, waiting, now) {   // one frame of one map
+  if (!m.getSource("cars")) return;
+  const feats = [];
+  cars.forEach(d => {
+    const f = Math.min(1, (now - d.t0) / pollDur), e = f;
+    d.x = d.x0 + (d.x1 - d.x0) * e; d.y = d.y0 + (d.y1 - d.y0) * e;
+    const dh = ((d.h1 - d.h0 + 540) % 360) - 180; d.h = d.h0 + dh * Math.min(1, f * 1.6);
+    feats.push({type: "Feature", properties: {id: d.id, state: d.state, heading: d.h}, geometry: {type: "Point", coordinates: [d.x, d.y]}});
+  });
+  m.getSource("cars").setData(fc(feats));
+  const rs = m.getSource("riders");
+  if (rs) rs.setData(fc(waiting.map(r => point(r, {p: ((now / 1500) + r.id * .37) % 1}))));
+}
 function ingest(s) {
   const now = performance.now(); pollDur = Math.max(120, Math.min(900, now - lastPoll)); lastPoll = now; last = s;
   vehicleInfo = new Map(s.vehicles.map(v => [v.id, v]));
   updateStations(s.stations || [], map, stationMarkers);
   updateNav();
-  const seen = new Set();
-  s.vehicles.forEach(v => {
-    seen.add(v.id); let d = disp.get(v.id);
-    if (!d) { d = {x: v.lon, y: v.lat, h: v.heading}; disp.set(v.id, d); }
-    Object.assign(d, {x0: d.x, y0: d.y, h0: d.h, x1: v.lon, y1: v.lat, h1: v.heading, t0: now, state: v.state, id: v.id});
-  });
-  for (const id of disp.keys()) if (!seen.has(id)) disp.delete(id);
+  track(disp, s.vehicles, now);
   routesFC = routeLines(s.vehicles);
   riders = s.pending;
   const src = map.getSource("routes"); if (src) src.setData(routesFC);
   drawUI(s);
 }
 function frame(now) {
-  if (map.getSource("cars")) {
-    const feats = [];
-    disp.forEach(d => {
-      const f = Math.min(1, (now - d.t0) / pollDur), e = f;
-      d.x = d.x0 + (d.x1 - d.x0) * e; d.y = d.y0 + (d.y1 - d.y0) * e;
-      const dh = ((d.h1 - d.h0 + 540) % 360) - 180; d.h = d.h0 + dh * Math.min(1, f * 1.6);
-      feats.push({type: "Feature", properties: {id: d.id, state: d.state, heading: d.h}, geometry: {type: "Point", coordinates: [d.x, d.y]}});
-    });
-    map.getSource("cars").setData({type: "FeatureCollection", features: feats});
-    const rs = map.getSource("riders");
-    if (rs) rs.setData({type: "FeatureCollection", features: riders.map(r => ({type: "Feature", properties: {p: ((now / 1500) + r.id * .37) % 1}, geometry: {type: "Point", coordinates: [r.lon, r.lat]}}))});
-  }
+  animate(map, disp, riders, now);
+  if (race && mapB) animate(mapB, dispB, ridersB, now);
   if (followId != null) {
     const d = disp.get(followId), dt = Math.min(.1, (now - lastFrame) / 1000);
     if (d && now > followLock) {
@@ -792,7 +797,7 @@ async function doReset() {
     info.style.color = ""; info.textContent = `${r.city.nodes.toLocaleString()} intersections · ${r.city.edges.toLocaleString()} road segments`;
     stopFollow(); clearStations(); lastB = null;
     if (race) { await ensureMapB(); mapB.resize(); $("labelA").textContent = "A · " + $("stratA").selectedOptions[0].text; $("labelB").textContent = "B · " + $("stratB").selectedOptions[0].text; }
-    map.resize(); realCity = real; $("bsat").style.display = real ? "" : "none"; $("bsat").classList.toggle("on", satellite); disp.clear(); riders = []; routesFC = {type: "FeatureCollection", features: []};
+    map.resize(); realCity = real; $("bsat").style.display = real ? "" : "none"; $("bsat").classList.toggle("on", satellite); disp.clear(); dispB.clear(); riders = []; ridersB = []; routesFC = {type: "FeatureCollection", features: []};
     roadsGeo = await api("/api/graph"); bounds = geoBounds(roadsGeo);
     await applyStyles();
     set3dQuiet(real);
