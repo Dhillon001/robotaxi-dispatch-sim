@@ -55,6 +55,21 @@ def fast_forward(pg, minutes):
     pg.wait_for_timeout(2500)
 
 
+def shoot_race(b, url, out, minutes):
+    """Race mode on the grid city (no internet needed): nearest (A) against batch (B)."""
+    pg = b.new_page(viewport={"width": 1500, "height": 940}, color_scheme="light")
+    pg.goto(f"{url}/?city=grid")
+    pg.wait_for_function(READY)
+    pg.click("#raceBtn")
+    pg.wait_for_function(READY)
+    pg.click("#play")
+    pg.evaluate(f"""async () => {{ for (let i = 0; i < {minutes * 60 // 300}; i++)
+      raceUpdate(await (await fetch('/api/race/step?seconds=300', {{method: 'POST'}})).json()); }}""")
+    pg.wait_for_timeout(2500)
+    pg.screenshot(path=str(out / "race.png"))
+    pg.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://localhost:8000")
@@ -91,6 +106,8 @@ def main():
         pg.click("#cmp"); pg.wait_for_selector("#cmpOut table", timeout=180000)
         pg.locator("#cmpOut").scroll_into_view_if_needed()
         pg.locator("#cmpOut").screenshot(path=str(out / "policy-comparison.png"))
+
+        shoot_race(b, a.url, out, 120)
 
         for key in a.extra_cities:
             load_city(pg, a.url, key, a.load_wait)

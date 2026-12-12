@@ -29,9 +29,20 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 | 🔧 **Reliability model** | Each car wears out and fails on a Weibull curve. A failure strands the rider. Compare reactive repair with predictive maintenance. |
 | 🔋 **Battery and charging** | Cars drain as they drive, route to the least-busy charger, queue for plugs and unplug at 90%. Every car's battery is visible. |
 | 📈 **Live charts** | Average wait, riders waiting, battery and fleet state for each simulated minute, drawn in the sidebar, with a one-click CSV export. |
+| 🏁 **Strategy race** | Two strategies side by side on identical riders, with synced maps and a live scoreboard. |
 | 📊 **Policy comparison** | One click runs all six policy combinations headless across several random seeds and highlights the winner. |
 | ⚡ **Fast** | Lazy, cached shortest-path routing keeps city-scale road graphs (thousands of intersections) responsive. |
 | ✅ **Tested** | 27 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
+
+---
+
+## Strategy race
+
+Turn on **Race mode** and pick a strategy (dispatch plus maintenance) for A and for B. Both fleets get the same riders at the same times on the same city, the two maps move together, and the scoreboard shows average wait, trips served, riders who gave up and breakdowns for each. The leader is the side with the shorter average wait, so check **Abandoned** too: that average only counts riders who were picked up.
+
+<p align="center">
+  <img src="docs/images/race.png" alt="Race mode: nearest dispatch and batch dispatch side by side on the grid city, with a scoreboard showing B leading" width="100%">
+</p>
 
 ---
 
@@ -209,6 +220,7 @@ Open **http://localhost:8000**. Keep the terminal window open while you use the 
 | City, dispatch, maintenance, vehicles, demand | Choose the scenario, then **Reset & apply** (picking a city applies it immediately) |
 | Pause / speed (10x, 30x, 90x) | Control simulation speed |
 | 3D view, Orbit | Camera modes |
+| Race mode, Strategy A / B | Split screen with two strategies on identical riders. Changing a strategy restarts the race. Follow car, charts, export and the per-car lists are hidden while racing |
 | Car number box (or click a car) | Chase camera: rides along with that car, with a turn-by-turn card. Esc to stop |
 | Satellite | Switch the real-city map to aerial imagery |
 | Sun / moon button | Light and dark themes |
@@ -282,7 +294,7 @@ robotaxi-dispatch-sim/
 - [x] Chase camera: pick any car by number and follow it turn by turn
 - [x] Fix and tune the repositioning heuristic
 - [ ] Try a learned demand forecast for repositioning
-- [ ] Split-screen race: two strategies on identical demand with a live scoreboard
+- [x] Split-screen race: two strategies on identical demand with a live scoreboard
 - [ ] Click-to-place charging stations and a what-if analysis of charger count
 - [ ] Real demand data and traffic-aware travel times
 - [ ] Component-level telemetry (battery health, brakes, sensors) feeding a failure-prediction model
