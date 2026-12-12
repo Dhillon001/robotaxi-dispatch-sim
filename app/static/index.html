@@ -141,6 +141,8 @@
   .maplibregl-ctrl-attrib a { color:var(--mut) !important; }
   :root[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter:invert(1); }
 
+  body.race .solo, #racePanel { display:none; }
+  body.race #racePanel { display:block; }
   @media (max-width:820px) { main { grid-template-columns:1fr; grid-template-rows:auto 62vh; } aside { border-right:0; border-bottom:1px solid var(--line); } }
 </style>
 </head>
@@ -160,10 +162,17 @@
 <main>
   <aside>
     <h2>Simulation</h2>
+    <button class="btn" id="raceBtn" aria-pressed="false" title="Run two strategies side by side on identical riders">Race mode: off</button>
+    <div id="racePanel">
+      <label for="stratA">Strategy A</label><select id="stratA"></select>
+      <label for="stratB">Strategy B</label><select id="stratB"></select>
+    </div>
     <label>City</label><select id="city"></select>
     <div id="cityInfo" style="font-size:11px;color:var(--mut);margin-top:3px"></div>
-    <label>Dispatch strategy</label><select id="dispatch"></select>
-    <label>Maintenance policy</label><select id="maint"></select>
+    <div class="solo">
+      <label>Dispatch strategy</label><select id="dispatch"></select>
+      <label>Maintenance policy</label><select id="maint"></select>
+    </div>
     <div class="row">
       <div><label>Vehicles</label><input id="nveh" type="number" value="30" min="5" max="120"></div>
       <div><label>Demand / min</label><input id="dem" type="number" value="3.4" step="0.2" min="0.5"></div>
@@ -684,7 +693,15 @@ $("charts").addEventListener("toggle", () => { drawCharts(); refreshCharts(); })
 setInterval(refreshCharts, 2000);
 
 /* ================= api / lifecycle ================= */
-let playing = true, busy = false;
+let playing = true, busy = false, race = false, epoch = 0;   // epoch: bumped on reset so late step replies are dropped
+function raceQuery(q) {                       // both strategy dropdowns hold "dispatch|maintenance"
+  for (const k of ["a", "b"]) {
+    const [d, m] = $("strat" + k.toUpperCase()).value.split("|");
+    q.set("dispatch_" + k, d); q.set("maintenance_" + k, m);
+  }
+  q.delete("dispatch"); q.delete("maintenance");
+  return q;
+}
 async function api(path, opts) {
   const r = await fetch(path, opts), j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.detail || r.statusText);
@@ -701,6 +718,9 @@ async function init() {
   $("city").value = cfg.cities.some(c => c.key === want) ? want : cfg.default_city;
   $("dispatch").innerHTML = cfg.dispatch.map(d => `<option>${d}</option>`).join("");
   $("maint").innerHTML = cfg.maintenance.map(d => `<option>${d}</option>`).join("");
+  const combos = cfg.dispatch.flatMap(d => cfg.maintenance.map(m => `<option value="${d}|${m}">${d} · ${m} maintenance</option>`)).join("");
+  $("stratA").innerHTML = $("stratB").innerHTML = combos;
+  $("stratA").value = "nearest|reactive"; $("stratB").value = "batch|reactive";
   $("theme").innerHTML = theme === "dark" ? SUN : MOON; buildLegend();
   if (!map.loaded()) await new Promise(r => map.once("load", r));
   requestAnimationFrame(frame); loop();      // start animating right away, even while a city is still loading
@@ -712,10 +732,10 @@ async function init() {
 async function doReset() {
   const btn = $("reset"), info = $("cityInfo"), real = $("city").value !== "grid";
   const q = new URLSearchParams({city: $("city").value, dispatch: $("dispatch").value, maintenance: $("maint").value, n_vehicles: $("nveh").value, demand_per_min: $("dem").value});
-  btn.disabled = true; btn.textContent = real ? "Loading roads… (first time can take 30s)" : "Loading…";
+  epoch++; btn.disabled = true; $("raceBtn").disabled = true; btn.textContent = real ? "Loading roads… (first time can take 30s)" : "Loading…";
   playing = false; let ok = false;
   try {
-    const r = await api("/api/reset?" + q, {method: "POST"});
+    const r = await api(race ? "/api/race/start?" + raceQuery(q) : "/api/reset?" + q, {method: "POST"});
     info.style.color = ""; info.textContent = `${r.city.nodes.toLocaleString()} intersections · ${r.city.edges.toLocaleString()} road segments`;
     stopFollow(); clearStations(); realCity = real; $("bsat").style.display = real ? "" : "none"; $("bsat").classList.toggle("on", satellite); disp.clear(); riders = []; routesFC = {type: "FeatureCollection", features: []};
     roadsGeo = await api("/api/graph"); bounds = geoBounds(roadsGeo);
@@ -728,7 +748,7 @@ async function doReset() {
   } catch (e) {
     info.style.color = css("--down"); info.textContent = e.message.length > 170 ? e.message.slice(0, 170) + "…" : e.message;
   } finally {
-    btn.disabled = false; btn.textContent = "Reset & apply"; playing = $("play").textContent === "Pause";
+    btn.disabled = false; $("raceBtn").disabled = false; btn.textContent = "Reset & apply"; playing = $("play").textContent === "Pause";
   }
   return ok;
 }
@@ -737,7 +757,10 @@ async function loop() {
   while (true) {
     if (playing && !busy) {
       busy = true;
-      try { ingest(await api("/api/step?seconds=" + (+$("speed").value * 0.25), {method: "POST"})); } catch (e) {} finally { busy = false; }
+      try {
+        const at = epoch, s = await api(`/api/${race ? "race/" : ""}step?seconds=${+$("speed").value * 0.25}`, {method: "POST"});
+        if (at === epoch) ingest(race ? s.a : s);   // a race step moves both sims; the map shows A
+      } catch (e) {} finally { busy = false; }
     }
     await new Promise(r => setTimeout(r, 220));
   }
@@ -745,6 +768,12 @@ async function loop() {
 
 $("reset").onclick = doReset;
 $("city").onchange = doReset;
+function setRace(on) {
+  race = on; document.body.classList.toggle("race", on);
+  $("raceBtn").classList.toggle("pri", on); $("raceBtn").setAttribute("aria-pressed", on); $("raceBtn").textContent = `Race mode: ${on ? "on" : "off"}`;
+}
+$("raceBtn").onclick = () => { setRace(!race); doReset(); };
+$("stratA").onchange = $("stratB").onchange = doReset;
 $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; };
 $("cmp").onclick = async () => {
   $("cmpOut").textContent = "Running…";
