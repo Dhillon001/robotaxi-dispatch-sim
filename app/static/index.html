@@ -111,6 +111,8 @@
   .station { display:flex; align-items:center; gap:5px; padding:4px 9px 4px 6px; border-radius:999px; background:var(--charging); color:#0f1a02; font:700 12px system-ui;
              border:2px solid #fff; box-shadow:0 2px 8px #0007; cursor:pointer; white-space:nowrap; }
   .station svg { width:14px; height:14px; } .station.full { background:#ffb020; }
+  #map.placing .maplibregl-canvas, #map.placing .station { cursor:crosshair !important; }
+  #stationMsg { font-size:11px; color:var(--down); margin:-4px 0 6px; } #stationMsg:empty { display:none; }
 
   .followctl { display:flex; align-items:center; gap:5px; padding:4px 6px 4px 12px; border-radius:999px; border:1px solid var(--line); box-shadow:var(--shadow);
                background:color-mix(in srgb,var(--panel) 86%,transparent); color:var(--fg); font:600 12px system-ui; backdrop-filter:blur(8px); }
@@ -212,6 +214,7 @@
     </details>
 
     <h2>Charging stations</h2>
+    <div id="stationMsg" role="status"></div>
     <div id="stations"><div style="font-size:12px;color:var(--mut)">Loading…</div></div>
 
     <h2>Robotaxis <span id="fleetN" style="font-weight:500"></span></h2>
@@ -248,6 +251,7 @@
       <button class="chip" id="b3d" title="Tilt the camera and show 3D buildings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></svg>3D view</button>
       <button class="chip" id="bsat" title="Switch between street map and satellite imagery"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>Satellite</button>
       <button class="chip" id="borbit" title="Slowly orbit the camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>Orbit</button>
+      <button class="chip solo" id="badd" aria-pressed="false" title="Then click the map to drop a charger on the nearest intersection (Esc to stop)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Add charger</span></button>
       <div class="followctl" id="followctl" title="Type a car number and the camera rides along with it, turn by turn">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
         <span>Follow car</span>
@@ -576,7 +580,7 @@ $("fnum").addEventListener("keydown", e => { if (e.key === "ArrowUp" || e.key ==
 $("fprev").onclick = () => followStep(-1);
 $("fnext").onclick = () => followStep(1);
 $("fstop").onclick = stopFollow; $("navStop").onclick = stopFollow;
-map.on("click", "cars", e => { const f = e.features[0]; if (f) startFollow(+f.properties.id); });
+map.on("click", "cars", e => { const f = e.features[0]; if (f && !placing) startFollow(+f.properties.id); });
 map.on("zoom", e => { if (e.originalEvent && followId != null) followZoom = map.getZoom(); });
 map.on("dragstart", e => { if (e.originalEvent) stopFollow(); });
 map.on("rotatestart", e => { if (e.originalEvent) stopFollow(); });
@@ -586,7 +590,29 @@ map.on("pitchstart", e => { if (e.originalEvent) stopFollow(); });
   el.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
   el.addEventListener("pointermove", e => { if (down && followId != null && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) { stopFollow(); down = null; } });
   window.addEventListener("pointerup", () => { down = null; }); }
-window.addEventListener("keydown", e => { if (e.key === "Escape") stopFollow(); });
+window.addEventListener("keydown", e => { if (e.key === "Escape") { stopFollow(); setPlacing(false); } });
+
+/* ---- place chargers: in "Add charger" mode every map click drops one ---- */
+let placing = false;
+function setPlacing(on) {
+  placing = on; $("badd").classList.toggle("on", on); $("badd").setAttribute("aria-pressed", on);
+  $("badd").querySelector("span").textContent = on ? "Click the map to place" : "Add charger";
+  $("map").classList.toggle("placing", on); $("stationMsg").textContent = "";
+  if (on) stopFollow();
+}
+async function changeStations(path, method) {   // add or remove, then redraw at once (even when paused)
+  $("stationMsg").textContent = "";
+  try {
+    await api(path, {method});
+    epoch++;                                    // drop any step reply computed before the change
+    ingest(await api("/api/state"));
+  } catch (e) { $("stationMsg").textContent = e.message; }
+}
+$("badd").onclick = () => setPlacing(!placing);
+map.on("click", e => {
+  if (!placing || e.originalEvent.target.closest(".station")) return;
+  changeStations(`/api/stations?lat=${e.lngLat.lat}&lon=${e.lngLat.lng}`, "POST");
+});
 
 
 /* ================= data + animation ================= */
@@ -664,7 +690,7 @@ function updateStations(list, m, markers) {
     let o = markers.get(st.id);
     if (!o) {
       const el = document.createElement("div"); el.className = "station";
-      el.onclick = () => { m.flyTo({center: [st.lon, st.lat], zoom: 17.5, pitch: 55, duration: 1800}); };
+      el.onclick = () => { if (!placing) m.flyTo({center: [st.lon, st.lat], zoom: 17.5, pitch: 55, duration: 1800}); };
       o = {el, marker: new maplibregl.Marker({element: el}).setLngLat([st.lon, st.lat]).addTo(m)}; markers.set(st.id, o);
     }
     o.el.innerHTML = `${BOLT}<span>${st.in_use}/${st.plugs}</span>`;
@@ -851,7 +877,7 @@ async function loop() {
 $("reset").onclick = doReset;
 $("city").onchange = doReset;
 function setRace(on) {
-  stopFollow(); map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
+  stopFollow(); setPlacing(false); map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
   race = on; document.body.classList.toggle("race", on); if (on) drawBoard(null); map.resize();
   $("raceBtn").classList.toggle("pri", on); $("raceBtn").setAttribute("aria-pressed", on); $("raceBtn").textContent = `Race mode: ${on ? "on" : "off"}`;
 }
