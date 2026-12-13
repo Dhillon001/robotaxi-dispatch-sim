@@ -108,6 +108,9 @@
   .srow .plugs { display:flex; gap:3px; margin-left:auto; }
   .srow .plugs i { width:9px; height:14px; border-radius:2px; border:1.5px solid var(--charging); }
   .srow .plugs i.on { background:var(--charging); }
+  .srow .del { width:22px; height:22px; flex:none; padding:0; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--mut); cursor:pointer; font:600 11px/1 system-ui; }
+  .srow .del:hover:not(:disabled) { color:var(--down); border-color:var(--down); }
+  .srow .del:disabled { opacity:.35; cursor:not-allowed; }
   .station { display:flex; align-items:center; gap:5px; padding:4px 9px 4px 6px; border-radius:999px; background:var(--charging); color:#0f1a02; font:700 12px system-ui;
              border:2px solid #fff; box-shadow:0 2px 8px #0007; cursor:pointer; white-space:nowrap; }
   .station svg { width:14px; height:14px; } .station.full { background:#ffb020; }
@@ -683,8 +686,11 @@ function buildLegend() {
 }
 const batColor = p => p < 30 ? "#ff5d5d" : p < 50 ? "#f5b942" : "#46d38a";
 const stationsById = new Map(), stationMarkers = new Map();
-function clearStations() { [stationMarkers, stationMarkersB].forEach(ms => { ms.forEach(o => o.marker.remove()); ms.clear(); }); stationsById.clear(); $("stations").innerHTML = ""; }
+function clearStations() { [stationMarkers, stationMarkersB].forEach(ms => { ms.forEach(o => o.marker.remove()); ms.clear(); }); stationsById.clear(); $("stations").innerHTML = stationRows = ""; }
+let stationRows = "";   // last markup drawn: rows are only rebuilt on change, so clicks are not lost
 function updateStations(list, m, markers) {
+  const open = new Set(list.map(st => st.id));
+  markers.forEach((o, id) => { if (!open.has(id)) { o.marker.remove(); markers.delete(id); if (m === map) stationsById.delete(id); } });
   list.forEach(st => {
     if (m === map) stationsById.set(st.id, st);
     let o = markers.get(st.id);
@@ -698,10 +704,16 @@ function updateStations(list, m, markers) {
     o.el.title = `${st.name}: ${st.in_use} of ${st.plugs} plugs in use` + (st.queue ? `, ${st.queue} waiting` : "");
   });
   if (m !== map) return;
-  $("stations").innerHTML = list.map(st => `<div class="srow" data-s="${st.id}"><span style="color:var(--charging)">${BOLT.replace("<svg", '<svg width="14" height="14"')}</span><b>${st.name}</b>
+  const rows = list.map(st => `<div class="srow" data-s="${st.id}"><span style="color:var(--charging)">${BOLT.replace("<svg", '<svg width="14" height="14"')}</span><b>${st.name}</b>
     <small style="color:var(--mut)">${st.in_use}/${st.plugs} in use${st.queue ? ` · ${st.queue} waiting` : ""}</small>
-    <span class="plugs">${Array.from({length: st.plugs}, (_, i) => `<i class="${i < st.in_use ? "on" : ""}"></i>`).join("")}</span></div>`).join("");
-  $("stations").querySelectorAll(".srow").forEach(r => r.onclick = () => { const st = stationsById.get(+r.dataset.s); map.flyTo({center: [st.lon, st.lat], zoom: 17.5, pitch: 55, duration: 1800}); });
+    <span class="plugs">${Array.from({length: st.plugs}, (_, i) => `<i class="${i < st.in_use ? "on" : ""}"></i>`).join("")}</span>
+    <button class="del" aria-label="Remove ${st.name}" title="${list.length > 1 ? "Remove " + st.name : "The last charger cannot be removed"}" ${list.length > 1 ? "" : "disabled"}>✕</button></div>`).join("");
+  if (rows === stationRows) return;
+  $("stations").innerHTML = stationRows = rows;
+  $("stations").querySelectorAll(".srow").forEach(r => {
+    r.onclick = () => { const st = stationsById.get(+r.dataset.s); map.flyTo({center: [st.lon, st.lat], zoom: 17.5, pitch: 55, duration: 1800}); };
+    r.querySelector(".del").onclick = e => { e.stopPropagation(); changeStations("/api/stations/" + r.dataset.s, "DELETE"); };
+  });
 }
 let lastList = 0;
 function renderFleet(s, force) {
