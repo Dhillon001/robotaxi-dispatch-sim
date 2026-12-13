@@ -170,3 +170,18 @@ def test_station_ids_stay_unique_and_the_last_one_stays():
         s.remove_station(s.stations[0].id)
     with pytest.raises(ValueError):
         s.remove_station(s.stations[0].id)
+
+
+def test_cars_route_to_a_newly_added_station():
+    s = Sim(Config(seed=1, n_vehicles=6, demand_per_min=0.0, start_soc_min=90.0))
+    v = s.vehicles[0]
+    used = {st.node for st in s.stations}
+    node = max((n for n in s.nodes if n not in used),  # a corner far from every existing charger
+               key=lambda n: min(s.city.straight_m(n, u) for u in used))
+    new = s.add_station(s.g.nodes[node]["lat"], s.g.nodes[node]["lon"])
+    v.node = next(iter(s.g.neighbors(node)))  # one block from the new charger
+    v.soc = 20.0
+    s.step()
+    assert v.station == new.id and (v.route or [v.node])[-1] == node
+    s.run(600)
+    assert v.state == "charging" and v.plugged and v.node == node and v.id in new.occupied
