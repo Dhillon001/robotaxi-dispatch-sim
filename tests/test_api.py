@@ -140,3 +140,16 @@ def test_whatif_compares_current_chargers_with_one_more():
     c.delete(f"/api/stations/{sim.stations[0].id}")
     assert c.get("/api/whatif?hours=0.5").json()["chargers"] == r["chargers"] - 1
     assert c.get("/api/whatif?hours=0").status_code == 422
+
+
+def test_whatif_reports_the_change_in_wait_and_battery():
+    c.post("/api/reset?city=grid&n_vehicles=20&demand_per_min=3")
+    for i in [x["id"] for x in c.get("/api/state").json()["stations"]][1:]:
+        c.delete(f"/api/stations/{i}")  # one crowded charger, so a second must matter
+    r = c.get("/api/whatif?hours=3").json()
+    base, plus, change = r["base"], r["plus"], r["change"]
+    assert r["chargers"] == 1
+    assert change == {k: round(plus[k] - base[k], 1) for k in ("avg_wait_s", "mean_soc", "abandoned")}
+    # wait may go either way: it only counts riders who were picked up, and more of them now are
+    assert change["mean_soc"] > 0 and change["abandoned"] < 0
+    assert 0 < base["mean_soc"] <= 100 and base["mean_soc"] != base["avg_soc"]  # averaged over the run

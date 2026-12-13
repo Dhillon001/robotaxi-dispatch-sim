@@ -160,7 +160,8 @@ def whatif(hours: float = Query(3.0, gt=0, le=8)):
                   n_vehicles=cfg.n_vehicles, demand_per_min=cfg.demand_per_min, station_nodes=nodes,
                   plugs_per_station=plugs, separate_demand=True)
     base, plus = (compare(n_stations=k, **shared)[0] for k in (n, n + 1))
-    return {"chargers": n, "hours": hours, "base": base, "plus": plus}
+    change = {k: round(plus[k] - base[k], 1) for k in ("avg_wait_s", "mean_soc", "abandoned")}
+    return {"chargers": n, "hours": hours, "base": base, "plus": plus, "change": change}
 
 
 @app.get("/")

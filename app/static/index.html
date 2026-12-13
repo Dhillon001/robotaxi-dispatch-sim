@@ -71,6 +71,7 @@
   td,th { padding:5px 4px; border-bottom:1px solid var(--line); text-align:right; }
   th { color:var(--mut); font-weight:600; } th:first-child,td:first-child { text-align:left; }
   td small { color:var(--mut); }
+  td.good { color:var(--riding); font-weight:700; } td.bad { color:var(--down); font-weight:700; }
   tr.best td { background:color-mix(in srgb,var(--riding) 14%,transparent); }
 
   #charts summary { cursor:pointer; margin-top:18px; font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--mut); font-weight:600; }
@@ -900,9 +901,11 @@ $("raceBtn").onclick = async () => { setRace(!race); if (!(await doReset()) && r
 $("stratA").onchange = $("stratB").onchange = doReset;
 $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; };
 function drawWhatIf(r) {
-  const row = (n, x) => `<tr><td>${n} chargers</td><td>${Math.round(x.avg_wait_s)}s</td><td>${Math.round(x.p90_wait_s)}s</td></tr>`;
-  $("whatOut").innerHTML = `<table><tr><th>Setup</th><th>Avg wait</th><th>P90</th></tr>${row(r.chargers, r.base)}${row(r.chargers + 1, r.plus)}</table>
-    <div style="font-size:11px;color:var(--mut);margin-top:4px">${r.hours} simulated hours, 5 seeds, ${r.base.dispatch} dispatch, ${r.base.maintenance} maintenance</div>`;
+  const row = (n, x) => `<tr><td>${n} charger${n > 1 ? "s" : ""}</td><td>${Math.round(x.avg_wait_s)}s</td><td>${x.mean_soc.toFixed(1)}%</td><td>${x.abandoned.toFixed(1)}</td></tr>`;
+  const diff = (v, unit, better) => `<td class="${v === 0 ? "" : v * better > 0 ? "good" : "bad"}">${v > 0 ? "+" : ""}${v.toFixed(1)}${unit}</td>`;
+  $("whatOut").innerHTML = `<table><tr><th>Setup</th><th>Avg wait</th><th>Battery</th><th>Gave up</th></tr>${row(r.chargers, r.base)}${row(r.chargers + 1, r.plus)}
+    <tr><td>Change</td>${diff(r.change.avg_wait_s, "s", -1)}${diff(r.change.mean_soc, " pts", 1)}${diff(r.change.abandoned, "", -1)}</tr></table>
+    <div style="font-size:11px;color:var(--mut);margin-top:4px">${r.hours} simulated hours, 5 seeds, ${r.base.dispatch} dispatch, ${r.base.maintenance} maintenance. Wait only counts riders who were picked up, so check “Gave up” too.</div>`;
 }
 $("what").onclick = async () => {
   const at = epoch;                      // a reset or charger change while running makes the answer stale

@@ -653,9 +653,13 @@ def compare(hours: float = 2.0, seeds=(1, 2, 3), city: City | None = None, polic
         acc = []
         for s in seeds:
             cfg = Config(dispatch=d, maintenance=m, seed=s, **overrides)
-            acc.append(Sim(cfg, city).run(hours * 3600).metrics())
+            sim = Sim(cfg, city).run(hours * 3600)
+            x = sim.metrics()
+            # battery averaged over the whole run, not just where it happened to end
+            x["mean_soc"] = float(np.mean([p["avg_battery"] for p in sim.series] or [x["avg_soc"]]))
+            acc.append(x)
         keys = ["service_rate", "avg_wait_s", "p90_wait_s", "utilization", "deadhead_pct",
-                "failures", "planned_services", "stranded_riders", "abandoned", "charge_sessions", "avg_soc"]
+                "failures", "planned_services", "stranded_riders", "abandoned", "charge_sessions", "avg_soc", "mean_soc"]
         row = {"dispatch": d, "maintenance": m}
         for k in keys:
             row[k] = round(float(np.mean([a[k] for a in acc])), 3)
