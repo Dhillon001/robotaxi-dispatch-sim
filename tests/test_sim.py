@@ -185,3 +185,11 @@ def test_cars_route_to_a_newly_added_station():
     assert v.station == new.id and (v.route or [v.node])[-1] == node
     s.run(600)
     assert v.state == "charging" and v.plugged and v.node == node and v.id in new.occupied
+
+
+def test_existing_chargers_are_kept_when_one_more_is_placed():
+    s = Sim(Config(seed=1, n_vehicles=10))
+    nodes = tuple(s.nodes[i] for i in (5, 60))
+    assert [st.node for st in Sim(Config(station_nodes=nodes)).stations] == list(nodes)
+    more = [st.node for st in Sim(Config(station_nodes=nodes, n_stations=3)).stations]
+    assert more[:2] == list(nodes) and more[2] not in nodes

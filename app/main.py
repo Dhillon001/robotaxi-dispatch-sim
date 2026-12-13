@@ -148,6 +148,21 @@ def run_compare(hours: float = 3.0, n_vehicles: int = 30, demand_per_min: float 
                    n_vehicles=n_vehicles, demand_per_min=demand_per_min)
 
 
+@app.get("/api/whatif")
+def whatif(hours: float = Query(3.0, gt=0, le=8)):
+    """Headless runs of the current setup with its N chargers, then with one more."""
+    with sim_lock:
+        sim = state["sim"]
+        cfg, nodes, plugs = sim.cfg, tuple(st.node for st in sim.stations), sim.stations[0].plugs
+    n = len(nodes)
+    # same riders, same plugs per charger: the extra charger is the only difference
+    shared = dict(hours=hours, seeds=(1, 2, 3, 4, 5), city=sim.city, policies=[(cfg.dispatch, cfg.maintenance)],
+                  n_vehicles=cfg.n_vehicles, demand_per_min=cfg.demand_per_min, station_nodes=nodes,
+                  plugs_per_station=plugs, separate_demand=True)
+    base, plus = (compare(n_stations=k, **shared)[0] for k in (n, n + 1))
+    return {"chargers": n, "hours": hours, "base": base, "plus": plus}
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")

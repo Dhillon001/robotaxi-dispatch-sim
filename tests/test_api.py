@@ -129,3 +129,14 @@ def test_station_endpoints_reject_bad_requests():
     assert c.post("/api/stations?lat=37.77&lon=-122.42").status_code == 409
     assert c.delete("/api/stations/0").status_code == 409
     c.post("/api/reset?city=grid&n_vehicles=8")
+
+
+def test_whatif_compares_current_chargers_with_one_more():
+    c.post("/api/reset?city=grid&n_vehicles=8&dispatch=batch")
+    sim = state["sim"]
+    r = c.get("/api/whatif?hours=0.5").json()
+    assert r["chargers"] == len(sim.stations) and r["base"]["dispatch"] == r["plus"]["dispatch"] == "batch"
+    assert sim.t == 0 and len(sim.stations) == r["chargers"]  # the live sim is left alone
+    c.delete(f"/api/stations/{sim.stations[0].id}")
+    assert c.get("/api/whatif?hours=0.5").json()["chargers"] == r["chargers"] - 1
+    assert c.get("/api/whatif?hours=0").status_code == 422

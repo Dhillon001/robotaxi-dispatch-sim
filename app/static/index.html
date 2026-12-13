@@ -219,6 +219,8 @@
     <h2>Charging stations</h2>
     <div id="stationMsg" role="status"></div>
     <div id="stations"><div style="font-size:12px;color:var(--mut)">Loading…</div></div>
+    <button class="btn" id="what" title="Headless runs with your chargers, then with one more placed automatically">What if: one more charger?</button>
+    <div id="whatOut" style="margin-top:8px"></div>
 
     <h2>Robotaxis <span id="fleetN" style="font-weight:500"></span></h2>
     <div style="font-size:11px;color:var(--mut);margin:-4px 0 6px">Lowest battery first · click a car to follow it</div>
@@ -608,6 +610,7 @@ async function changeStations(path, method) {   // add or remove, then redraw at
   try {
     await api(path, {method});
     epoch++;                                    // drop any step reply computed before the change
+    $("whatOut").innerHTML = "";                // the old what-if was for a different layout
     ingest(await api("/api/state"));
   } catch (e) { $("stationMsg").textContent = e.message; }
 }
@@ -686,7 +689,7 @@ function buildLegend() {
 }
 const batColor = p => p < 30 ? "#ff5d5d" : p < 50 ? "#f5b942" : "#46d38a";
 const stationsById = new Map(), stationMarkers = new Map();
-function clearStations() { [stationMarkers, stationMarkersB].forEach(ms => { ms.forEach(o => o.marker.remove()); ms.clear(); }); stationsById.clear(); $("stations").innerHTML = stationRows = ""; }
+function clearStations() { [stationMarkers, stationMarkersB].forEach(ms => { ms.forEach(o => o.marker.remove()); ms.clear(); }); stationsById.clear(); $("stations").innerHTML = stationRows = $("whatOut").innerHTML = ""; }
 let stationRows = "";   // last markup drawn: rows are only rebuilt on change, so clicks are not lost
 function updateStations(list, m, markers) {
   const open = new Set(list.map(st => st.id));
@@ -896,6 +899,20 @@ function setRace(on) {
 $("raceBtn").onclick = async () => { setRace(!race); if (!(await doReset()) && race) setRace(false); };   // back out if it can't start
 $("stratA").onchange = $("stratB").onchange = doReset;
 $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; };
+function drawWhatIf(r) {
+  const row = (n, x) => `<tr><td>${n} chargers</td><td>${Math.round(x.avg_wait_s)}s</td><td>${Math.round(x.p90_wait_s)}s</td></tr>`;
+  $("whatOut").innerHTML = `<table><tr><th>Setup</th><th>Avg wait</th><th>P90</th></tr>${row(r.chargers, r.base)}${row(r.chargers + 1, r.plus)}</table>
+    <div style="font-size:11px;color:var(--mut);margin-top:4px">${r.hours} simulated hours, 5 seeds, ${r.base.dispatch} dispatch, ${r.base.maintenance} maintenance</div>`;
+}
+$("what").onclick = async () => {
+  const at = epoch;                      // a reset or charger change while running makes the answer stale
+  $("what").disabled = true; $("whatOut").textContent = "Running…";
+  try {
+    const r = await api("/api/whatif?hours=3");
+    if (at === epoch) drawWhatIf(r); else $("whatOut").textContent = "";
+  } catch (e) { $("whatOut").textContent = e.message; }
+  finally { $("what").disabled = false; }
+};
 $("cmp").onclick = async () => {
   $("cmpOut").textContent = "Running…";
   const rows = await api("/api/compare?hours=3&n_vehicles=" + $("nveh").value + "&demand_per_min=" + $("dem").value);

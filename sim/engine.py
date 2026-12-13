@@ -58,6 +58,7 @@ class Config:
     start_soc_min: float = 28.0      # starting battery is random in [this, 100]
     n_stations: int = 0              # 0 = auto
     plugs_per_station: int = 0       # 0 = auto
+    station_nodes: tuple = ()        # road nodes that already have a charger (() = place all automatically)
 
 
 @dataclass
@@ -185,10 +186,10 @@ class Sim:
     # ---------------- charging ----------------
     def _place_stations(self) -> list:
         cfg = self.cfg
-        n = cfg.n_stations or max(2, math.ceil(cfg.n_vehicles / 8))
+        n = cfg.n_stations or len(cfg.station_nodes) or max(2, math.ceil(cfg.n_vehicles / 8))
         plugs = cfg.plugs_per_station or math.ceil(0.25 * cfg.n_vehicles / n) + 1
         maxw = max(self.w.values())
-        chosen = [self.depot]
+        chosen = list(cfg.station_nodes) or [self.depot]
         while len(chosen) < n:  # spread out, biased toward where demand is
             chosen.append(max(self.nodes, key=lambda k: min(self.city.straight_m(k, c) for c in chosen) * (0.4 + self.w[k] / maxw)))
         return [Station(i, f"Charger {chr(65 + i % 26)}", node, plugs) for i, node in enumerate(chosen)]
@@ -644,19 +645,19 @@ class Sim:
         return self.city.geojson()
 
 
-def compare(hours: float = 2.0, seeds=(1, 2, 3), city: City | None = None, **overrides) -> list[dict]:
-    """Headless policy comparison, averaged over seeds."""
+def compare(hours: float = 2.0, seeds=(1, 2, 3), city: City | None = None, policies=None,
+            **overrides) -> list[dict]:
+    """Headless comparison, averaged over seeds. `policies`: (dispatch, maintenance) pairs, default all."""
     rows = []
-    for d in DISPATCH:
-        for m in MAINT:
-            acc = []
-            for s in seeds:
-                cfg = Config(dispatch=d, maintenance=m, seed=s, **overrides)
-                acc.append(Sim(cfg, city).run(hours * 3600).metrics())
-            keys = ["service_rate", "avg_wait_s", "p90_wait_s", "utilization", "deadhead_pct",
-                    "failures", "planned_services", "stranded_riders", "abandoned", "charge_sessions", "avg_soc"]
-            row = {"dispatch": d, "maintenance": m}
-            for k in keys:
-                row[k] = round(float(np.mean([a[k] for a in acc])), 3)
-            rows.append(row)
+    for d, m in policies or [(d, m) for d in DISPATCH for m in MAINT]:
+        acc = []
+        for s in seeds:
+            cfg = Config(dispatch=d, maintenance=m, seed=s, **overrides)
+            acc.append(Sim(cfg, city).run(hours * 3600).metrics())
+        keys = ["service_rate", "avg_wait_s", "p90_wait_s", "utilization", "deadhead_pct",
+                "failures", "planned_services", "stranded_riders", "abandoned", "charge_sessions", "avg_soc"]
+        row = {"dispatch": d, "maintenance": m}
+        for k in keys:
+            row[k] = round(float(np.mean([a[k] for a in acc])), 3)
+        rows.append(row)
     return rows
