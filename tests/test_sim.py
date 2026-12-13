@@ -126,3 +126,47 @@ def test_add_station_snaps_to_the_nearest_road_node():
     assert st.plugs == s.stations[0].plugs and len({x.id for x in s.stations}) == len(s.stations)
     with pytest.raises(ValueError):
         s.add_station(lat, lon)
+
+
+def test_remove_station_reroutes_cars_heading_there():
+    s = Sim(Config(seed=1, n_vehicles=6, demand_per_min=0.1, start_soc_min=90.0))
+    v = s.vehicles[0]
+    v.soc = 20.0
+    s.step()
+    assert v.state == "to_charger"
+    closed = v.station
+    s.remove_station(closed)
+    assert closed not in [st.id for st in s.stations]
+    assert v.state in ("to_charger", "charging") and v.station != closed
+    s.run(1800)
+    assert v.soc > 20.0
+
+
+def test_remove_station_frees_cars_parked_there():
+    s = Sim(Config(seed=1, n_vehicles=6, demand_per_min=0.0, n_stations=2, plugs_per_station=1))
+    old, other = s.stations
+    low, waiting, topped = s.vehicles[:3]
+    for v, soc in ((topped, 80.0), (low, 10.0), (waiting, 10.0)):
+        v.node, v.soc, v.station, v.state = old.node, soc, old.id, "to_charger"
+        s._arrive(v)
+    s.remove_station(old.id)
+    assert topped.state == "idle" and topped.station is None and not topped.plugged
+    assert all(v.station == other.id and v.state in ("to_charger", "charging") for v in (low, waiting))
+    s.run(3 * 3600)  # nobody is left pointing at the closed charger
+    s.snapshot()
+    assert low.soc > 10.0 and waiting.soc > 10.0
+
+
+def test_station_ids_stay_unique_and_the_last_one_stays():
+    s = Sim(Config(seed=1, n_vehicles=10))
+    s.remove_station(s.stations[0].id)
+    taken = {st.node for st in s.stations}
+    node = next(n for n in s.nodes if n not in taken)
+    new = s.add_station(s.g.nodes[node]["lat"], s.g.nodes[node]["lon"])
+    assert len({st.id for st in s.stations}) == len(s.stations) and s.station(new.id) is new
+    with pytest.raises(KeyError):
+        s.remove_station(999)
+    while len(s.stations) > 1:
+        s.remove_station(s.stations[0].id)
+    with pytest.raises(ValueError):
+        s.remove_station(s.stations[0].id)

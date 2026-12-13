@@ -209,6 +209,37 @@ class Sim:
         self.events.append(f"t={int(self.t)} {st.name} opened")
         return st
 
+    def station(self, sid: int) -> Station:
+        for st in self.stations:  # ids stay fixed when other chargers are removed
+            if st.id == sid:
+                return st
+        raise KeyError(sid)
+
+    def remove_station(self, sid: int) -> None:
+        """Close a charger. Cars heading to it or waiting there move to another one."""
+        st = self.station(sid)
+        if len(self.stations) == 1:
+            raise ValueError("The last charger cannot be removed")
+        self.stations.remove(st)
+        self.events.append(f"t={int(self.t)} {st.name} closed")
+        for v in self.vehicles:
+            if v.station != sid:
+                continue
+            v.plugged = False
+            if v.state == CHARGING and v.soc >= self.cfg.charge_below:
+                v.station, v.state = None, IDLE  # enough battery to go back to work
+                continue
+            self._send_to_charger(v)
+
+    def _send_to_charger(self, v: Vehicle) -> None:
+        st = self._pick_station(v)
+        v.station = st.id
+        v.state = TO_CHARGER
+        if v.node == st.node and not v.route:
+            self._arrive(v)
+        else:
+            self._assign_route(v, st.node)
+
     def _pick_station(self, v: Vehicle) -> Station:
         def score(st: Station) -> float:
             backlog = max(0, len(st.occupied) + len(st.queue) - st.plugs + 1)
@@ -218,16 +249,10 @@ class Sim:
     def _charge_logic(self) -> None:
         for v in self.vehicles:
             if v.state in (IDLE, REPOSITION) and v.request is None and v.soc < self.cfg.charge_below:
-                st = self._pick_station(v)
-                v.station = st.id
-                v.state = TO_CHARGER
-                if v.node == st.node and not v.route:
-                    self._arrive(v)
-                else:
-                    self._assign_route(v, st.node)
+                self._send_to_charger(v)
 
     def _arrive(self, v: Vehicle) -> None:
-        st = self.stations[v.station]
+        st = self.station(v.station)
         v.heading = 0.0
         v.state = CHARGING
         if len(st.occupied) < st.plugs:
@@ -239,7 +264,7 @@ class Sim:
             v.plugged = False
 
     def _release(self, v: Vehicle) -> None:
-        st = self.stations[v.station]
+        st = self.station(v.station)
         st.occupied.remove(v.id)
         v.plugged, v.station, v.state = False, None, IDLE
         v.charges += 1
@@ -296,7 +321,7 @@ class Sim:
     def position(self, v: Vehicle) -> tuple[float, float]:
         a = self.g.nodes[v.node]
         if v.state == CHARGING and v.station is not None:  # park neatly in a grid around the charger
-            st = self.stations[v.station]
+            st = self.station(v.station)
             idx = st.occupied.index(v.id) if v.plugged else st.plugs + st.queue.index(v.id)
             return a["lat"] + (idx // 3) * 0.00005, a["lon"] + (idx % 3 - 1) * 0.00006
         if v.route and v.leg_total > 0:
