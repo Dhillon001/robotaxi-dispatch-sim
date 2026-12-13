@@ -605,6 +605,11 @@ class Sim:
             "charge_sessions": self.charge_sessions,
         }
 
+    def station_info(self, st: Station) -> dict:
+        a = self.g.nodes[st.node]
+        return {"id": st.id, "name": st.name, "lat": a["lat"], "lon": a["lon"],
+                "plugs": st.plugs, "in_use": len(st.occupied), "queue": len(st.queue)}
+
     def snapshot(self) -> dict:
         vs = []
         for v in self.vehicles:
@@ -631,8 +636,7 @@ class Sim:
             "id": r.id, "lat": self.g.nodes[r.origin]["lat"], "lon": self.g.nodes[r.origin]["lon"],
             "wait": round(self.t - r.t),
         } for r in self.pending]
-        sts = [{"id": st.id, "name": st.name, "lat": self.g.nodes[st.node]["lat"], "lon": self.g.nodes[st.node]["lon"],
-                "plugs": st.plugs, "in_use": len(st.occupied), "queue": len(st.queue)} for st in self.stations]
+        sts = [self.station_info(st) for st in self.stations]
         return {"t": self.t, "vehicles": vs, "pending": reqs, "stations": sts, "metrics": self.metrics(),
                 "events": self.events[-8:]}
 

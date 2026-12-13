@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import csv
 import io
+import threading
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -15,6 +16,7 @@ STATIC = Path(__file__).parent / "static"
 DEFAULT_CITY = "san_francisco"
 app = FastAPI(title="Robotaxi Dispatch Simulator")
 state: dict = {"sim": Sim(Config()), "sim_b": None}  # sim_b is only set during a race
+sim_lock = threading.Lock()  # requests run in parallel threads; chargers must not change mid-step
 
 
 def load_city(city: str):
@@ -80,13 +82,44 @@ def graph():
 
 @app.post("/api/step")
 def step(seconds: float = 10.0):
-    state["sim"].run(min(seconds, 300))
-    return state["sim"].snapshot()
+    with sim_lock:
+        state["sim"].run(min(seconds, 300))
+        return state["sim"].snapshot()
 
 
 @app.get("/api/state")
 def get_state():
-    return state["sim"].snapshot()
+    with sim_lock:
+        return state["sim"].snapshot()
+
+
+def editable_sim() -> Sim:
+    if state["sim_b"] is not None:
+        raise HTTPException(409, "Chargers can't be changed during a race")
+    return state["sim"]
+
+
+@app.post("/api/stations")
+def add_station(lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180)):
+    with sim_lock:
+        sim = editable_sim()
+        try:
+            return sim.station_info(sim.add_station(lat, lon))
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+
+
+@app.delete("/api/stations/{station_id}")
+def remove_station(station_id: int):
+    with sim_lock:
+        sim = editable_sim()
+        try:
+            sim.remove_station(station_id)
+        except KeyError:
+            raise HTTPException(404, f"No charger with id {station_id}")
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        return {"ok": True, "removed": station_id}
 
 
 @app.get("/api/history")

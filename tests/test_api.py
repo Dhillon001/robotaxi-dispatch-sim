@@ -101,3 +101,31 @@ def test_race_step_advances_both_sims_and_reports_a_scoreboard():
 def test_race_step_needs_a_race():
     c.post("/api/reset?city=grid&n_vehicles=8")
     assert c.post("/api/race/step").status_code == 409
+
+
+def test_add_and_remove_a_station():
+    c.post("/api/reset?city=grid&n_vehicles=8")
+    before = c.get("/api/state").json()["stations"]
+    sim = state["sim"]
+    node = next(n for n in sim.nodes if n not in {st.node for st in sim.stations})
+    q = f"/api/stations?lat={sim.g.nodes[node]['lat']}&lon={sim.g.nodes[node]['lon']}"
+    st = c.post(q).json()
+    assert st["id"] not in [x["id"] for x in before] and st["in_use"] == 0
+    assert c.get("/api/state").json()["stations"] == before + [st]
+    assert c.post(q).status_code == 409  # already a charger on that corner
+    assert c.delete(f"/api/stations/{st['id']}").json() == {"ok": True, "removed": st["id"]}
+    assert c.get("/api/state").json()["stations"] == before
+
+
+def test_station_endpoints_reject_bad_requests():
+    c.post("/api/reset?city=grid&n_vehicles=8")
+    assert c.post("/api/stations").status_code == 422
+    assert c.post("/api/stations?lat=200&lon=0").status_code == 422
+    assert c.delete("/api/stations/999").status_code == 404
+    ids = [x["id"] for x in c.get("/api/state").json()["stations"]]
+    codes = [c.delete(f"/api/stations/{i}").status_code for i in ids]
+    assert codes == [200] * (len(ids) - 1) + [409]  # the last charger stays
+    c.post("/api/race/start?city=grid&n_vehicles=8")
+    assert c.post("/api/stations?lat=37.77&lon=-122.42").status_code == 409
+    assert c.delete("/api/stations/0").status_code == 409
+    c.post("/api/reset?city=grid&n_vehicles=8")
