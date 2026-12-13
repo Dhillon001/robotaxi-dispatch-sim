@@ -193,6 +193,22 @@ class Sim:
             chosen.append(max(self.nodes, key=lambda k: min(self.city.straight_m(k, c) for c in chosen) * (0.4 + self.w[k] / maxw)))
         return [Station(i, f"Charger {chr(65 + i % 26)}", node, plugs) for i, node in enumerate(chosen)]
 
+    def nearest_node(self, lat: float, lon: float):
+        k = math.cos(math.radians(lat))  # a degree of longitude is shorter than one of latitude
+        return min(self.nodes, key=lambda n: (self.g.nodes[n]["lat"] - lat) ** 2
+                   + ((self.g.nodes[n]["lon"] - lon) * k) ** 2)
+
+    def add_station(self, lat: float, lon: float) -> Station:
+        """Put a new charger on the road node closest to (lat, lon)."""
+        node = self.nearest_node(lat, lon)
+        if any(st.node == node for st in self.stations):
+            raise ValueError("There is already a charger at that intersection")
+        sid = max(st.id for st in self.stations) + 1
+        st = Station(sid, f"Charger {chr(65 + sid % 26)}", node, self.stations[0].plugs)
+        self.stations.append(st)
+        self.events.append(f"t={int(self.t)} {st.name} opened")
+        return st
+
     def _pick_station(self, v: Vehicle) -> Station:
         def score(st: Station) -> float:
             backlog = max(0, len(st.occupied) + len(st.queue) - st.plugs + 1)

@@ -1,3 +1,5 @@
+import pytest
+
 from sim.engine import Sim, Config, compare
 
 
@@ -111,3 +113,16 @@ def test_metrics_series_has_one_sample_per_simulated_minute():
     assert all(set(p) == keys for p in s.series)
     assert all(0 <= p["avg_battery"] <= 100 and 0 <= p["active_cars"] <= 10 for p in s.series)
     assert Sim(Config(seed=1, n_vehicles=10)).run(600).series == s.series
+
+
+def test_add_station_snaps_to_the_nearest_road_node():
+    s = Sim(Config(seed=1, n_vehicles=10))
+    taken = {st.node for st in s.stations}
+    node = next(n for n in s.nodes if n not in taken)
+    lat, lon = s.g.nodes[node]["lat"], s.g.nodes[node]["lon"]
+    before = len(s.stations)
+    st = s.add_station(lat + 0.0001, lon - 0.0001)  # a slightly sloppy click
+    assert st.node == node and len(s.stations) == before + 1
+    assert st.plugs == s.stations[0].plugs and len({x.id for x in s.stations}) == len(s.stations)
+    with pytest.raises(ValueError):
+        s.add_station(lat, lon)
