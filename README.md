@@ -12,7 +12,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![MapLibre](https://img.shields.io/badge/MapLibre%20GL-396CB2)
 ![OpenStreetMap](https://img.shields.io/badge/data-OpenStreetMap-7EBC6F?logo=openstreetmap&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-27%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-37%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 
@@ -28,11 +28,12 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 | 🧠 **Three dispatch strategies** | Greedy nearest-car, batched optimal assignment (Hungarian algorithm) and demand-aware repositioning. |
 | 🔧 **Reliability model** | Each car wears out and fails on a Weibull curve. A failure strands the rider. Compare reactive repair with predictive maintenance. |
 | 🔋 **Battery and charging** | Cars drain as they drive, route to the least-busy charger, queue for plugs and unplug at 90%. Every car's battery is visible. |
+| ⚡ **Place chargers, ask what if** | Click the map to drop a charger or remove one mid-run (cars reroute), then see what one more charger would change: average wait, battery and riders who gave up. |
 | 📈 **Live charts** | Average wait, riders waiting, battery and fleet state for each simulated minute, drawn in the sidebar, with a one-click CSV export. |
 | 🏁 **Strategy race** | Two strategies side by side on identical riders, with synced maps and a live scoreboard. |
 | 📊 **Policy comparison** | One click runs all six policy combinations headless across several random seeds and highlights the winner. |
-| ⚡ **Fast** | Lazy, cached shortest-path routing keeps city-scale road graphs (thousands of intersections) responsive. |
-| ✅ **Tested** | 27 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
+| 🚀 **Fast** | Lazy, cached shortest-path routing keeps city-scale road graphs (thousands of intersections) responsive. |
+| ✅ **Tested** | 37 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
 
 ---
 
@@ -128,6 +129,9 @@ Base URL: `http://localhost:8000`. Responses are JSON, except the web app and th
 | `GET` | `/api/state` | | The current snapshot without advancing |
 | `GET` | `/api/history` | | `{"series": [...]}`: one sample per simulated minute since the last reset (`t`, `avg_wait_s`, `riders_waiting`, `active_cars`, `avg_battery`, `charging`). Feeds the Charts panel |
 | `GET` | `/api/export.csv` | | CSV download: the per-minute series, a blank line, then the final metrics. Used by the **Export CSV** button |
+| `POST` | `/api/stations` | `lat`, `lon` | Opens a charger at the nearest road node and returns it. `409` if that node already has one or a race is running |
+| `DELETE` | `/api/stations/{id}` | | Closes a charger and reroutes its cars. `404` unknown id, `409` if it is the last one or a race is running |
+| `GET` | `/api/whatif` | `hours` (default 3, max 8) | Runs the current setup with its N chargers and with N+1. Returns `chargers`, `hours`, `base`, `plus` and `change` (`avg_wait_s`, `mean_soc`, `abandoned`) |
 | `GET` | `/api/compare` | `hours` (max 8), `n_vehicles`, `demand_per_min` | Headless comparison of all 6 policy combinations over 3 seeds |
 
 **Example**
@@ -220,6 +224,9 @@ Open **http://localhost:8000**. Keep the terminal window open while you use the 
 | City, dispatch, maintenance, vehicles, demand | Choose the scenario, then **Reset & apply** (picking a city applies it immediately) |
 | Pause / speed (10x, 30x, 90x) | Control simulation speed |
 | 3D view, Orbit | Camera modes |
+| Add charger | Then click the map: a charger opens at the nearest intersection. Esc or click the button again to stop. **Reset & apply** goes back to the automatic layout |
+| ✕ next to a charger | Close it. Cars heading there or waiting there move to another one. The last charger can't be removed |
+| What if: one more charger? | Headless runs (3 h, 5 seeds, current policies) with your chargers, then with one more placed automatically. Same riders and same plugs per charger in both |
 | Race mode, Strategy A / B | Split screen with two strategies on identical riders. Changing a strategy restarts the race. Follow car, charts, export and the per-car lists are hidden while racing |
 | Car number box (or click a car) | Chase camera: rides along with that car, with a turn-by-turn card. Esc to stop |
 | Satellite | Switch the real-city map to aerial imagery |
@@ -287,6 +294,7 @@ robotaxi-dispatch-sim/
 - Travel times come from speed limits (at 75%), with no live traffic, signals or turn penalties.
 - Roads are drawn as straight segments between intersections, so cars cut corners slightly on curvy streets.
 - One shared simulation per server process (fine for a demo, not for many simultaneous viewers).
+- In the what-if, the extra charger goes where the automatic rule puts it, not at the best possible spot. **Avg wait** only counts riders who were picked up, so it can rise while far fewer riders give up.
 - The `predictive` dispatch repositioning gives only a small, noisy gain (see Results). It reacts to recent demand and does not forecast it.
 
 **Roadmap**
@@ -295,7 +303,7 @@ robotaxi-dispatch-sim/
 - [x] Fix and tune the repositioning heuristic
 - [ ] Try a learned demand forecast for repositioning
 - [x] Split-screen race: two strategies on identical demand with a live scoreboard
-- [ ] Click-to-place charging stations and a what-if analysis of charger count
+- [x] Click-to-place charging stations and a what-if analysis of charger count
 - [ ] Real demand data and traffic-aware travel times
 - [ ] Component-level telemetry (battery health, brakes, sensors) feeding a failure-prediction model
 - [ ] Curved road geometry and one-way arrows in the animation
