@@ -153,3 +153,16 @@ def test_whatif_reports_the_change_in_wait_and_battery():
     # wait may go either way: it only counts riders who were picked up, and more of them now are
     assert change["mean_soc"] > 0 and change["abandoned"] < 0
     assert 0 < base["mean_soc"] <= 100 and base["mean_soc"] != base["avg_soc"]  # averaged over the run
+
+
+def test_snapshot_includes_recent_demand():
+    c.post("/api/reset?city=grid&n_vehicles=8&demand_per_min=6")
+    assert c.get("/api/state").json()["demand"] == []
+    rows = c.post("/api/step?seconds=300").json()["demand"]
+    assert rows and c.get("/api/state").json()["demand"] == rows
+    nodes = [f["geometry"]["coordinates"] for f in c.get("/api/graph").json()["features"]]
+    lons, lats = zip(*(p for line in nodes for p in line))
+    assert all(min(lons) - 1e-5 <= lon <= max(lons) + 1e-5 and min(lats) - 1e-5 <= lat <= max(lats) + 1e-5
+               and w > 0 for lon, lat, w in rows)
+    c.post("/api/reset?city=grid&n_vehicles=8")
+    assert c.get("/api/state").json()["demand"] == []  # a reset clears it

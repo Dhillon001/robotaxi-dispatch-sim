@@ -30,6 +30,7 @@ ZONE_M = 450.0              # side of a square "neighborhood" used by predictive
 DEMAND_HALF_LIFE_S = 1200.0 # recent demand fades to half after 20 simulated minutes
 GAP_MIN = 1.0               # a neighborhood counts as short/spare only beyond this many cars
 DEMAND_WINDOW_S = 900.0     # per-node demand (for the heatmap) covers the last 15 simulated minutes
+DEMAND_MAX_POINTS = 200     # a snapshot lists at most this many demand points, busiest first
 
 
 @dataclass
@@ -630,6 +631,12 @@ class Sim:
         return {"id": st.id, "name": st.name, "lat": a["lat"], "lon": a["lon"],
                 "plugs": st.plugs, "in_use": len(st.occupied), "queue": len(st.queue)}
 
+    def demand_points(self) -> list:
+        """Recent demand as [lon, lat, weight] rows for the map, heaviest first."""
+        busiest = sorted(self.node_demand().items(), key=lambda kv: kv[1], reverse=True)[:DEMAND_MAX_POINTS]
+        return [[round(self.g.nodes[n]["lon"], 6), round(self.g.nodes[n]["lat"], 6), round(w, 3)]
+                for n, w in busiest]
+
     def snapshot(self) -> dict:
         vs = []
         for v in self.vehicles:
@@ -658,7 +665,7 @@ class Sim:
         } for r in self.pending]
         sts = [self.station_info(st) for st in self.stations]
         return {"t": self.t, "vehicles": vs, "pending": reqs, "stations": sts, "metrics": self.metrics(),
-                "events": self.events[-8:]}
+                "events": self.events[-8:], "demand": self.demand_points()}
 
     def graph_geojson(self) -> dict:
         return self.city.geojson()

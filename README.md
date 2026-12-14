@@ -12,7 +12,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![MapLibre](https://img.shields.io/badge/MapLibre%20GL-396CB2)
 ![OpenStreetMap](https://img.shields.io/badge/data-OpenStreetMap-7EBC6F?logo=openstreetmap&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-39%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-41%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 
@@ -33,7 +33,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 | 🏁 **Strategy race** | Two strategies side by side on identical riders, with synced maps and a live scoreboard. |
 | 📊 **Policy comparison** | One click runs all six policy combinations headless across several random seeds and highlights the winner. |
 | 🚀 **Fast** | Lazy, cached shortest-path routing keeps city-scale road graphs (thousands of intersections) responsive. |
-| ✅ **Tested** | 39 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
+| ✅ **Tested** | 41 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
 
 ---
 
@@ -167,7 +167,8 @@ curl -X POST "localhost:8000/api/step?seconds=120"
     "charging": 1, "queued": 0, "to_charger": 0, "plugs_total": 12,
     "avg_soc": 61.0, "min_soc": 30.0, "charge_sessions": 4
   },
-  "events": ["t=7220 car 6 plugged in at Charger D (31%)"]
+  "events": ["t=7220 car 6 plugged in at Charger D (31%)"],
+  "demand": [[-122.4191, 37.7748, 1.62]]  // [lon, lat, weight]: recent requests, fading over 15 min, top 200 nodes
 }
 ```
 

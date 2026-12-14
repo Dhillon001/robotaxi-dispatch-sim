@@ -217,3 +217,13 @@ def test_node_demand_weight_is_linear_in_age():
     assert s.node_demand() == {a: 1.5, b: 1.0}
     s.t = 900.0  # the first request is now 15 minutes old
     assert s.node_demand() == {a: 0.5, b: 0.5}
+
+
+def test_snapshot_lists_demand_heaviest_first_and_capped(monkeypatch):
+    monkeypatch.setattr("sim.engine.DEMAND_MAX_POINTS", 2)
+    s = Sim(Config(demand_per_min=0.0))
+    assert s.snapshot()["demand"] == []
+    a, b, c = s.nodes[:3]
+    s._recent_requests.extend([(0.0, a), (0.0, b), (0.0, c), (0.0, c), (0.0, b), (0.0, c)])
+    want = [[round(s.g.nodes[n]["lon"], 6), round(s.g.nodes[n]["lat"], 6), w] for n, w in ((c, 3.0), (b, 2.0))]
+    assert s.snapshot()["demand"] == want  # the quietest node is dropped
