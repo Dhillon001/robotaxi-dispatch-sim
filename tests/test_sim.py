@@ -193,3 +193,27 @@ def test_existing_chargers_are_kept_when_one_more_is_placed():
     assert [st.node for st in Sim(Config(station_nodes=nodes)).stations] == list(nodes)
     more = [st.node for st in Sim(Config(station_nodes=nodes, n_stations=3)).stations]
     assert more[:2] == list(nodes) and more[2] not in nodes
+
+
+def test_node_demand_counts_recent_requests_and_fades():
+    s = Sim(Config(seed=1, demand_per_min=6.0)).run(600)
+    weights = s.node_demand()
+    asked = s.next_req  # everything so far is inside the 15-minute window
+    assert weights and set(weights) <= set(s.nodes)
+    assert 0 < sum(weights.values()) < asked
+    s.cfg.demand_per_min = 0.0  # no more riders: the old ones fade out
+    s.run(150)
+    later = s.node_demand()
+    assert set(later) <= set(weights) and all(later[n] < weights[n] for n in later)
+    s.run(900)
+    assert s.node_demand() == {} and not s._recent_requests
+
+
+def test_node_demand_weight_is_linear_in_age():
+    s = Sim(Config(demand_per_min=0.0))
+    a, b = s.nodes[0], s.nodes[1]
+    s._recent_requests.extend([(0.0, a), (450.0, a), (450.0, b)])
+    s.t = 450.0
+    assert s.node_demand() == {a: 1.5, b: 1.0}
+    s.t = 900.0  # the first request is now 15 minutes old
+    assert s.node_demand() == {a: 0.5, b: 0.5}

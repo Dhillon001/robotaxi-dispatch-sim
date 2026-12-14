@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -28,6 +29,7 @@ PLANNED_SERVICE_S = 300.0
 ZONE_M = 450.0              # side of a square "neighborhood" used by predictive repositioning
 DEMAND_HALF_LIFE_S = 1200.0 # recent demand fades to half after 20 simulated minutes
 GAP_MIN = 1.0               # a neighborhood counts as short/spare only beyond this many cars
+DEMAND_WINDOW_S = 900.0     # per-node demand (for the heatmap) covers the last 15 simulated minutes
 
 
 @dataclass
@@ -129,6 +131,7 @@ class Sim:
         self.t = 0.0
         self.next_req = 0
         self.pending: list[Request] = []
+        self._recent_requests: deque = deque()  # (request time, origin node), oldest first
         self.done: list[Request] = []
         self.abandoned = 0
         self.charge_sessions = 0
@@ -339,6 +342,8 @@ class Sim:
 
     def _spawn_requests(self) -> None:
         self._decay_zone_demand()
+        while self._recent_requests and self.t - self._recent_requests[0][0] >= DEMAND_WINDOW_S:
+            self._recent_requests.popleft()
         lam = self.cfg.demand_per_min / 60.0 * self.cfg.dt * self.demand_multiplier()
         n = self.demand_np.poisson(lam)
         for _ in range(n):
@@ -353,6 +358,20 @@ class Sim:
             self.pending.append(Request(self.next_req, self.t, o, d))
             self.next_req += 1
             self.zone_demand[self.zone_of[o]] += 1.0
+            self._recent_requests.append((self.t, o))
+
+    def node_demand(self) -> dict:
+        """Recent ride requests per origin node, older ones counting less.
+
+        A new request weighs 1.0 and fades in a straight line to 0 once it is
+        DEMAND_WINDOW_S old. Nodes with no recent request are left out.
+        """
+        weights: dict = {}
+        for t, node in self._recent_requests:
+            w = 1.0 - (self.t - t) / DEMAND_WINDOW_S
+            if w > 0:
+                weights[node] = weights.get(node, 0.0) + w
+        return weights
 
     # ---------------- dispatch ----------------
     def _idle_vehicles(self):
