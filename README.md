@@ -29,6 +29,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 | 🔧 **Reliability model** | Each car wears out and fails on a Weibull curve. A failure strands the rider. Compare reactive repair with predictive maintenance. |
 | 🔋 **Battery and charging** | Cars drain as they drive, route to the least-busy charger, queue for plugs and unplug at 90%. Every car's battery is visible. |
 | ⚡ **Place chargers, ask what if** | Click the map to drop a charger or remove one mid-run (cars reroute), then see what one more charger would change: average wait, battery and riders who gave up. |
+| 🔥 **Demand heatmap** | See where riders have been asking for cars in the last 15 simulated minutes, under the moving fleet, in both themes. Toggle it with the **Demand** chip. |
 | 📈 **Live charts** | Average wait, riders waiting, battery and fleet state for each simulated minute, drawn in the sidebar, with a one-click CSV export. |
 | 🏁 **Strategy race** | Two strategies side by side on identical riders, with synced maps and a live scoreboard. |
 | 📊 **Policy comparison** | One click runs all six policy combinations headless across several random seeds and highlights the winner. |
@@ -43,6 +44,16 @@ Turn on **Race mode** and pick a strategy (dispatch plus maintenance) for A and 
 
 <p align="center">
   <img src="docs/images/race.png" alt="Race mode: nearest dispatch and batch dispatch side by side on the grid city, with a scoreboard showing B leading" width="100%">
+</p>
+
+---
+
+## Demand heatmap
+
+Brighter spots on the map are where more riders have asked for a car recently. Older requests count less and drop off after 15 simulated minutes.
+
+<p align="center">
+  <img src="docs/images/demand-heatmap.png" alt="Demand heatmap under the robotaxis on the grid city, with the Demand chip switched on" width="100%">
 </p>
 
 ---
@@ -225,6 +236,7 @@ Open **http://localhost:8000**. Keep the terminal window open while you use the 
 | City, dispatch, maintenance, vehicles, demand | Choose the scenario, then **Reset & apply** (picking a city applies it immediately) |
 | Pause / speed (10x, 30x, 90x) | Control simulation speed |
 | 3D view, Orbit | Camera modes |
+| Demand | Show or hide the heatmap of recent ride requests (on by default, remembered in your browser) |
 | Add charger | Then click the map: a charger opens at the nearest intersection. Esc or click the button again to stop. **Reset & apply** goes back to the automatic layout |
 | ✕ next to a charger | Close it. Cars heading there or waiting there move to another one. The last charger can't be removed |
 | What if: one more charger? | Headless runs (3 h, 5 seeds, current policies) with your chargers, then with one more placed automatically. Same riders and same plugs per charger in both |
