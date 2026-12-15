@@ -401,13 +401,14 @@ async function applyStyle(m) {
 async function applyStyles() {
   await Promise.all((race && mapB ? [map, mapB] : [map]).map(applyStyle));
   const routes = map.getSource("routes"); if (routes) routes.setData(routesFC);   // keep route lines when restyled while paused
+  const heat = map.getSource("demand"); if (heat) heat.setData(demandFC);         // and the demand heatmap
   if (race && lastB) showB(lastB);
   $("hud").style.display = styleNote ? "block" : "none"; $("hud").textContent = styleNote;
 }
 function addOverlay(map) {
   Object.keys(STATES).forEach(k => { if (map.hasImage("car-" + k)) map.removeImage("car-" + k); map.addImage("car-" + k, carImage(stateColor(k)), {pixelRatio: 2}); });
   const empty = {type: "FeatureCollection", features: []};
-  ["roads", "routes", "cars", "riders"].forEach(id => map.addSource(id, {type: "geojson", data: id === "roads" && roadsGeo ? roadsGeo : empty}));
+  ["roads", "demand", "routes", "cars", "riders"].forEach(id => map.addSource(id, {type: "geojson", data: id === "roads" && roadsGeo ? roadsGeo : empty}));
   const firstSymbol = (map.getStyle().layers.find(l => l.type === "symbol") || {}).id;  // keep street labels above our lines
   const art = css("--art") || "#3a4a5d";
   const gridRoad = theme === "dark" ? ["#24303d", "#3a4a5d"] : ["#c3ccd7", "#9eacbc"];
@@ -415,6 +416,16 @@ function addOverlay(map) {
     paint: realCity
       ? {"line-color": css("--acc"), "line-opacity": ["case", ["get", "fast"], .5, .28], "line-width": ["interpolate", ["linear"], ["zoom"], 12, .6, 17, ["case", ["get", "fast"], 3, 2]]}
       : {"line-color": ["case", ["get", "fast"], gridRoad[1], gridRoad[0]], "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.5, 17, ["case", ["get", "fast"], 9, 6]]}}, firstSymbol);
+  // Demand heatmap: above the roads, under routes, riders and cars. Glowing ramp on dark, warm ink on light.
+  const heat = theme === "dark"
+    ? ["rgba(91,33,182,0)", "rgba(109,40,217,.55)", "rgba(219,39,119,.75)", "rgba(249,115,22,.85)", "rgba(253,224,71,.95)"]
+    : ["rgba(253,186,116,0)", "rgba(253,186,116,.6)", "rgba(249,115,22,.7)", "rgba(220,38,38,.8)", "rgba(153,27,27,.9)"];
+  map.addLayer({id: "demand", type: "heatmap", source: "demand", paint: {
+    "heatmap-weight": ["interpolate", ["linear"], ["get", "w"], 0, 0, 1.5, 1],
+    "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 11, 1, 17, 2.2],
+    "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], 11, 18, 14, 62, 17, 240],
+    "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, heat[0], .2, heat[1], .45, heat[2], .7, heat[3], 1, heat[4]],
+    "heatmap-opacity": .7}}, firstSymbol);
   map.addLayer({id: "routes-glow", type: "line", source: "routes", layout: {"line-cap": "round", "line-join": "round"},
     paint: {"line-color": themedColorExpr(), "line-opacity": .32, "line-blur": 4, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 5, 18, 16]}}, firstSymbol);
   map.addLayer({id: "routes", type: "line", source: "routes", layout: {"line-cap": "round", "line-join": "round"},
@@ -490,11 +501,13 @@ async function ensureMapB() {
 }
 const fc = features => ({type: "FeatureCollection", features});
 const point = (p, props) => ({type: "Feature", properties: props, geometry: {type: "Point", coordinates: [p.lon, p.lat]}});
+const demandPoints = d => fc((d || []).map(([lon, lat, w]) => point({lon, lat}, {w})));   // recent requests, for the heatmap
 const routeLines = vs => fc(vs.filter(v => v.route && v.route.length > 1).map(v => ({type: "Feature", properties: {state: v.state}, geometry: {type: "LineString", coordinates: v.route}})));
 function showB(s) {                                   // strategy B's snapshot; frame() animates it like A's
   track(dispB, s.vehicles, performance.now()); ridersB = s.pending; lastB = s; infoB = new Map(s.vehicles.map(v => [v.id, v]));
   updateStations(s.stations || [], mapB, stationMarkersB);
   const src = mapB.getSource("routes"); if (src) src.setData(routeLines(s.vehicles));
+  const heat = mapB.getSource("demand"); if (heat) heat.setData(demandPoints(s.demand));
 }
 
 /* camera controls */
@@ -624,7 +637,7 @@ map.on("click", e => {
 
 /* ================= data + animation ================= */
 const disp = new Map();   // id -> interpolation record
-let lastPoll = performance.now(), pollDur = 300, riders = [], routesFC = {type: "FeatureCollection", features: []}, last = null;
+let lastPoll = performance.now(), pollDur = 300, riders = [], routesFC = {type: "FeatureCollection", features: []}, demandFC = {type: "FeatureCollection", features: []}, last = null;
 
 function track(cars, vehicles, now) {        // aim each car at its new position, starting from where it is drawn
   const seen = new Set();
@@ -667,6 +680,8 @@ function ingest(s) {
   routesFC = routeLines(s.vehicles);
   riders = s.pending;
   const src = map.getSource("routes"); if (src) src.setData(routesFC);
+  demandFC = demandPoints(s.demand);
+  const heat = map.getSource("demand"); if (heat) heat.setData(demandFC);
   drawUI(s);
 }
 function frame(now) {
@@ -860,7 +875,7 @@ async function doReset() {
     info.style.color = ""; info.textContent = `${r.city.nodes.toLocaleString()} intersections · ${r.city.edges.toLocaleString()} road segments`;
     stopFollow(); clearStations(); lastB = null;
     if (race) { await ensureMapB(); mapB.resize(); $("labelA").textContent = "A · " + $("stratA").selectedOptions[0].text; $("labelB").textContent = "B · " + $("stratB").selectedOptions[0].text; drawBoard(null); }
-    map.resize(); realCity = real; $("bsat").style.display = real ? "" : "none"; $("bsat").classList.toggle("on", satellite); disp.clear(); dispB.clear(); riders = []; ridersB = []; routesFC = {type: "FeatureCollection", features: []};
+    map.resize(); realCity = real; $("bsat").style.display = real ? "" : "none"; $("bsat").classList.toggle("on", satellite); disp.clear(); dispB.clear(); riders = []; ridersB = []; routesFC = {type: "FeatureCollection", features: []}; demandFC = fc([]);
     roadsGeo = await api("/api/graph"); bounds = geoBounds(roadsGeo);
     await applyStyles();
     set3dQuiet(real);
