@@ -95,7 +95,7 @@ def get_state():
 
 def editable_sim() -> Sim:
     if state["sim_b"] is not None:
-        raise HTTPException(409, "Chargers can't be changed during a race")
+        raise HTTPException(409, "Chargers and events can't be changed during a race")
     return state["sim"]
 
 
@@ -120,6 +120,16 @@ def remove_station(station_id: int):
         except ValueError as e:
             raise HTTPException(409, str(e))
         return {"ok": True, "removed": station_id}
+
+
+@app.post("/api/surge")
+def add_surge(lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
+              size: float = Query(6.0, gt=0, le=30), minutes: float = Query(15.0, gt=0, le=60)):
+    """Trigger an event: `size` extra ride requests per minute around (lat, lon) for `minutes`."""
+    with sim_lock:
+        sim = editable_sim()
+        surge = sim.add_surge(lat, lon, size, minutes)
+        return sim.surge_info(surge)
 
 
 @app.get("/api/history")

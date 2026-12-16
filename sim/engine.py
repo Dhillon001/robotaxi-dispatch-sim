@@ -669,6 +669,10 @@ class Sim:
         return {"id": st.id, "name": st.name, "lat": a["lat"], "lon": a["lon"],
                 "plugs": st.plugs, "in_use": len(st.occupied), "queue": len(st.queue)}
 
+    def surge_info(self, s: Surge) -> dict:
+        a = self.g.nodes[s.node]
+        return {"id": s.id, "lat": a["lat"], "lon": a["lon"], "size": s.size, "ends_in_s": round(s.ends_at - self.t)}
+
     def demand_points(self) -> list:
         """Recent demand as [lon, lat, weight] rows for the map, heaviest first."""
         busiest = sorted(self.node_demand().items(), key=lambda kv: kv[1], reverse=True)[:DEMAND_MAX_POINTS]

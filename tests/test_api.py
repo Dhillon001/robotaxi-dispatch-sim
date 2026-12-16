@@ -166,3 +166,23 @@ def test_snapshot_includes_recent_demand():
                and w > 0 for lon, lat, w in rows)
     c.post("/api/reset?city=grid&n_vehicles=8")
     assert c.get("/api/state").json()["demand"] == []  # a reset clears it
+
+
+def test_surge_brings_riders_to_the_chosen_spot():
+    c.post("/api/reset?city=grid&n_vehicles=5&demand_per_min=0.0001")
+    r = c.post("/api/surge?lat=37.7749&lon=-122.4194&size=20&minutes=5").json()
+    assert r["size"] == 20 and r["ends_in_s"] == 300
+    assert abs(r["lat"] - 37.7749) < 0.005 and abs(r["lon"] + 122.4194) < 0.005
+    pending = c.post("/api/step?seconds=240").json()["pending"]  # 5 cars can't keep up
+    assert len(pending) > 20
+    assert all(abs(p["lat"] - r["lat"]) < 0.003 and abs(p["lon"] - r["lon"]) < 0.004 for p in pending)
+
+
+def test_surge_rejects_bad_requests():
+    c.post("/api/reset?city=grid")
+    for q in ("lat=37.7749", "lat=99&lon=0", "lat=37.77&lon=-122.41&size=0",
+              "lat=37.77&lon=-122.41&size=31", "lat=37.77&lon=-122.41&minutes=61"):
+        assert c.post("/api/surge?" + q).status_code == 422, q
+    c.post("/api/race/start?city=grid")
+    assert c.post("/api/surge?lat=37.7749&lon=-122.4194").status_code == 409
+    c.post("/api/reset?city=grid")
