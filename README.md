@@ -12,7 +12,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![MapLibre](https://img.shields.io/badge/MapLibre%20GL-396CB2)
 ![OpenStreetMap](https://img.shields.io/badge/data-OpenStreetMap-7EBC6F?logo=openstreetmap&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-41%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-47%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 
@@ -30,11 +30,12 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 | 🔋 **Battery and charging** | Cars drain as they drive, route to the least-busy charger, queue for plugs and unplug at 90%. Every car's battery is visible. |
 | ⚡ **Place chargers, ask what if** | Click the map to drop a charger or remove one mid-run (cars reroute), then see what one more charger would change: average wait, battery and riders who gave up. |
 | 🔥 **Demand heatmap** | See where riders have been asking for cars in the last 15 simulated minutes, under the moving fleet, in both themes. Toggle it with the **Demand** chip. |
+| 🎵 **Surge event** | A concert lets out: click the map and riders pour in around that spot for 15 minutes, with a marker and a log line while it lasts. [How each strategy copes](#surge-event). |
 | 📈 **Live charts** | Average wait, riders waiting, battery and fleet state for each simulated minute, drawn in the sidebar, with a one-click CSV export. |
 | 🏁 **Strategy race** | Two strategies side by side on identical riders, with synced maps and a live scoreboard. |
 | 📊 **Policy comparison** | One click runs all six policy combinations headless across several random seeds and highlights the winner. |
 | 🚀 **Fast** | Lazy, cached shortest-path routing keeps city-scale road graphs (thousands of intersections) responsive. |
-| ✅ **Tested** | 41 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
+| ✅ **Tested** | 47 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
 
 ---
 
@@ -55,6 +56,30 @@ Brighter spots on the map are where more riders have asked for a car recently. O
 <p align="center">
   <img src="docs/images/demand-heatmap.png" alt="Demand heatmap under the robotaxis on the grid city, with the Demand chip switched on" width="100%">
 </p>
+
+---
+
+## Surge event
+
+Press **Trigger event** and click the map: 6 extra ride requests a minute come from within 250 m of that spot for 15 minutes, on top of the normal demand.
+
+Measured headless on the grid city (30 cars, reactive maintenance, event at 22:00, seeds 1 to 10). The table counts riders who asked during the event or the 15 minutes after it. "Event riders" are the ones at the venue, "others" are everyone else in town. Waits only include riders who were picked up.
+
+| Venue | Dispatch | Event riders: wait | gave up | Others: wait | gave up |
+|---|---|---:|---:|---:|---:|
+| mid-town | nearest | 334 s | 4.0 | 372 s | 2.6 |
+| mid-town | batch | 308 s | 3.2 | 220 s | 0.3 |
+| mid-town | predictive | **280 s** | **1.4** | **196 s** | **0.0** |
+| edge of town | nearest | 446 s | **17.3** | 488 s | 6.4 |
+| edge of town | batch | 447 s | 20.2 | 273 s | 0.6 |
+| edge of town | predictive | **427 s** | 17.7 | **262 s** | **0.4** |
+
+- **Nearest** copes worst for the rest of the town: with no event their average wait is 56 s, with one it is 372 to 488 s.
+- **Batch** protects the other riders far better (220 to 273 s), but at an edge venue it helps the crowd no more than nearest does, and more of them gave up.
+- **Predictive** did best or close to it in every row, but its lead over batch is small (11 to 28 s of average wait).
+- An edge venue is much harder than a mid-town one for every strategy, and no strategy avoids long waits there.
+
+Seeds 11 to 20 gave shorter waits and fewer riders giving up, with the same ordering on wait. Reproduce with `python3 scripts/surge_compare.py` (add `11 20` for the second set).
 
 ---
 
@@ -142,6 +167,7 @@ Base URL: `http://localhost:8000`. Responses are JSON, except the web app and th
 | `GET` | `/api/export.csv` | | CSV download: the per-minute series, a blank line, then the final metrics. Used by the **Export CSV** button |
 | `POST` | `/api/stations` | `lat`, `lon` | Opens a charger at the nearest road node and returns it. `409` if that node already has one or a race is running |
 | `DELETE` | `/api/stations/{id}` | | Closes a charger and reroutes its cars. `404` unknown id, `409` if it is the last one or a race is running |
+| `POST` | `/api/surge` | `lat`, `lon`, `size` (extra requests per minute, default 6, max 30), `minutes` (default 15, max 60) | Starts a surge around the nearest road node and returns it. `409` during a race |
 | `GET` | `/api/whatif` | `hours` (default 3, max 8) | Runs the current setup with its N chargers and with N+1. Returns `chargers`, `hours`, `base`, `plus` and `change` (`avg_wait_s`, `mean_soc`, `abandoned`) |
 | `GET` | `/api/compare` | `hours` (max 8), `n_vehicles`, `demand_per_min` | Headless comparison of all 6 policy combinations over 3 seeds |
 
@@ -179,7 +205,8 @@ curl -X POST "localhost:8000/api/step?seconds=120"
     "avg_soc": 61.0, "min_soc": 30.0, "charge_sessions": 4
   },
   "events": ["t=7220 car 6 plugged in at Charger D (31%)"],
-  "demand": [[-122.4191, 37.7748, 1.62]]  // [lon, lat, weight]: recent requests, fading over 15 min, top 200 nodes
+  "demand": [[-122.4191, 37.7748, 1.62]], // [lon, lat, weight]: recent requests, fading over 15 min, top 200 nodes
+  "surges": [{ "id": 0, "lat": 37.7788, "lon": -122.4118, "size": 6, "ends_in_s": 748 }]  // events running now
 }
 ```
 
@@ -237,6 +264,7 @@ Open **http://localhost:8000**. Keep the terminal window open while you use the 
 | Pause / speed (10x, 30x, 90x) | Control simulation speed |
 | 3D view, Orbit | Camera modes |
 | Demand | Show or hide the heatmap of recent ride requests (on by default, remembered in your browser) |
+| Trigger event | Then click the map: a surge of 6 requests a minute starts there and lasts 15 minutes. Esc or click the button again to cancel. Not available during a race |
 | Add charger | Then click the map: a charger opens at the nearest intersection. Esc or click the button again to stop. **Reset & apply** goes back to the automatic layout |
 | ✕ next to a charger | Close it. Cars heading there or waiting there move to another one. The last charger can't be removed |
 | What if: one more charger? | Headless runs (3 h, 5 seeds, current policies) with your chargers, then with one more placed automatically. Same riders and same plugs per charger in both |
@@ -291,7 +319,9 @@ robotaxi-dispatch-sim/
 │   ├── test_sim.py             Engine behavior, determinism, charging, failures
 │   ├── test_osm.py             OSMnx adapter, tested offline against a hand-made .osm file
 │   └── test_api.py             API endpoints
-├── scripts/screenshots.py      Regenerates the images in docs/images
+├── scripts/
+│   ├── screenshots.py          Regenerates the images in docs/images
+│   └── surge_compare.py        Headless comparison of the dispatch strategies through a surge
 ├── docs/images/                Screenshots used in this README
 ├── data/osm_cache/             Downloaded road networks (git-ignored)
 └── requirements.txt
