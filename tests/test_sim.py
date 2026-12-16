@@ -227,3 +227,45 @@ def test_snapshot_lists_demand_heaviest_first_and_capped(monkeypatch):
     s._recent_requests.extend([(0.0, a), (0.0, b), (0.0, c), (0.0, c), (0.0, b), (0.0, c)])
     want = [[round(s.g.nodes[n]["lon"], 6), round(s.g.nodes[n]["lat"], 6), w] for n, w in ((c, 3.0), (b, 2.0))]
     assert s.snapshot()["demand"] == want  # the quietest node is dropped
+
+
+def _surge_at(sim, node, **kw):
+    a = sim.g.nodes[node]
+    return sim.add_surge(a["lat"], a["lon"], **kw)
+
+
+def _riders_seen(sim, steps):
+    """Every request that shows up while stepping, by id."""
+    seen = {}
+    for _ in range(steps):
+        sim.step()
+        busy = [v.request for v in sim.vehicles if v.request]
+        seen.update({r.id: r for r in sim.pending + sim.done + busy})
+    return seen.values()
+
+
+def test_surge_adds_riders_around_one_place_then_stops():
+    s = Sim(Config(seed=6, demand_per_min=0.0001))
+    surge = _surge_at(s, s.depot, size=12, minutes=5)
+    riders = [r for r in _riders_seen(s, 300) if r.surge == surge.id]  # 10 simulated minutes
+    assert 30 < len(riders) < 100  # about 12 a minute for 5 minutes
+    assert all(s.city.straight_m(surge.node, r.origin) <= 250 and r.t < 300 for r in riders)
+    assert s.surges == []
+
+
+def test_surge_leaves_the_regular_riders_unchanged():
+    def regular(with_surge):
+        s = Sim(Config(seed=6, separate_demand=True))
+        if with_surge:
+            _surge_at(s, s.depot, size=10, minutes=10)
+        return sorted((r.t, r.origin, r.dest) for r in _riders_seen(s, 450) if r.surge is None)
+
+    plain = regular(False)
+    assert plain and regular(True) == plain
+
+
+def test_surge_rejects_a_zero_size_or_duration():
+    s = Sim(Config())
+    for kw in ({"size": 0}, {"minutes": 0}):
+        with pytest.raises(ValueError):
+            s.add_surge(37.7749, -122.4194, **kw)

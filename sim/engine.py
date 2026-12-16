@@ -31,6 +31,7 @@ DEMAND_HALF_LIFE_S = 1200.0 # recent demand fades to half after 20 simulated min
 GAP_MIN = 1.0               # a neighborhood counts as short/spare only beyond this many cars
 DEMAND_WINDOW_S = 900.0     # per-node demand (for the heatmap) covers the last 15 simulated minutes
 DEMAND_MAX_POINTS = 200     # a snapshot lists at most this many demand points, busiest first
+SURGE_RADIUS_M = 250.0      # surge riders ask from the intersections this close to the event
 
 
 @dataclass
@@ -109,6 +110,17 @@ class Request:
     done_at: Optional[float] = None
     vehicle: Optional[int] = None
     requeued: int = 0
+    surge: Optional[int] = None  # id of the surge that created this request
+
+
+@dataclass
+class Surge:
+    """Extra ride requests around one place for a limited time (a concert lets out)."""
+    id: int
+    node: tuple
+    size: float          # extra requests per minute
+    ends_at: float       # simulated seconds
+    origins: list        # intersections the riders ask from
 
 
 class Sim:
@@ -127,6 +139,11 @@ class Sim:
         self.w = self.city.w
         self._w_list = [self.w[n] for n in self.nodes]
         self.depot = self.city.depot
+        # surges draw from their own stream, so the regular riders stay the same with or without one
+        self.surge_rng = random.Random(f"surge-{self.cfg.seed}")
+        self.surge_np = np.random.default_rng([self.cfg.seed, 2])
+        self.surges: list[Surge] = []
+        self.next_surge = 0
         self.zone_of = self._build_zones()
         self.zone_demand: dict[int, float] = {z: 0.0 for z in set(self.zone_of.values())}
         self.t = 0.0
@@ -213,6 +230,17 @@ class Sim:
         self.stations.append(st)
         self.events.append(f"t={int(self.t)} {st.name} opened")
         return st
+
+    def add_surge(self, lat: float, lon: float, size: float = 6.0, minutes: float = 15.0) -> Surge:
+        """Add `size` extra requests per minute around (lat, lon) for the next `minutes`."""
+        if not (size > 0 and minutes > 0):
+            raise ValueError("Surge size and duration must be positive")
+        node = self.nearest_node(lat, lon)
+        origins = [n for n in self.nodes if self.city.straight_m(node, n) <= SURGE_RADIUS_M]
+        surge = Surge(self.next_surge, node, size, self.t + minutes * 60.0, origins)
+        self.next_surge += 1
+        self.surges.append(surge)
+        return surge
 
     def station(self, sid: int) -> Station:
         for st in self.stations:  # ids stay fixed when other chargers are removed
@@ -349,17 +377,27 @@ class Sim:
         n = self.demand_np.poisson(lam)
         for _ in range(n):
             o = self.demand_rng.choices(self.nodes, weights=self._w_list)[0]
-            d = self.demand_rng.choices(self.nodes, weights=self._w_list)[0]
-            tries = 0
-            while (d == o or self.city.straight_m(o, d) < 350) and tries < 20:
-                d = self.demand_rng.choices(self.nodes, weights=self._w_list)[0]
-                tries += 1
-            if d == o:
-                continue
-            self.pending.append(Request(self.next_req, self.t, o, d))
-            self.next_req += 1
-            self.zone_demand[self.zone_of[o]] += 1.0
-            self._recent_requests.append((self.t, o))
+            self._add_request(o, self.demand_rng)
+        self._spawn_surge_requests()
+
+    def _spawn_surge_requests(self) -> None:
+        self.surges = [s for s in self.surges if self.t < s.ends_at]
+        for s in self.surges:
+            for _ in range(self.surge_np.poisson(s.size / 60.0 * self.cfg.dt)):
+                self._add_request(self.surge_rng.choice(s.origins), self.surge_rng, s.id)
+
+    def _add_request(self, o, rng: random.Random, surge: Optional[int] = None) -> None:
+        d = rng.choices(self.nodes, weights=self._w_list)[0]
+        tries = 0
+        while (d == o or self.city.straight_m(o, d) < 350) and tries < 20:
+            d = rng.choices(self.nodes, weights=self._w_list)[0]
+            tries += 1
+        if d == o:
+            return
+        self.pending.append(Request(self.next_req, self.t, o, d, surge=surge))
+        self.next_req += 1
+        self.zone_demand[self.zone_of[o]] += 1.0
+        self._recent_requests.append((self.t, o))
 
     def node_demand(self) -> dict:
         """Recent ride requests per origin node, older ones counting less.
