@@ -240,6 +240,7 @@ class Sim:
         surge = Surge(self.next_surge, node, size, self.t + minutes * 60.0, origins)
         self.next_surge += 1
         self.surges.append(surge)
+        self.events.append(f"t={int(self.t)} event {surge.id + 1} started: +{size:g} riders/min for {minutes:g} min")
         return surge
 
     def station(self, sid: int) -> Station:
@@ -381,7 +382,9 @@ class Sim:
         self._spawn_surge_requests()
 
     def _spawn_surge_requests(self) -> None:
-        self.surges = [s for s in self.surges if self.t < s.ends_at]
+        for s in [s for s in self.surges if self.t >= s.ends_at]:
+            self.surges.remove(s)
+            self.events.append(f"t={int(self.t)} event {s.id + 1} ended")
         for s in self.surges:
             for _ in range(self.surge_np.poisson(s.size / 60.0 * self.cfg.dt)):
                 self._add_request(self.surge_rng.choice(s.origins), self.surge_rng, s.id)
@@ -707,7 +710,8 @@ class Sim:
         } for r in self.pending]
         sts = [self.station_info(st) for st in self.stations]
         return {"t": self.t, "vehicles": vs, "pending": reqs, "stations": sts, "metrics": self.metrics(),
-                "events": self.events[-8:], "demand": self.demand_points()}
+                "events": self.events[-8:], "demand": self.demand_points(),
+                "surges": [self.surge_info(s) for s in self.surges]}
 
     def graph_geojson(self) -> dict:
         return self.city.geojson()

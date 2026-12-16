@@ -269,3 +269,14 @@ def test_surge_rejects_a_zero_size_or_duration():
     for kw in ({"size": 0}, {"minutes": 0}):
         with pytest.raises(ValueError):
             s.add_surge(37.7749, -122.4194, **kw)
+
+
+def test_surge_is_logged_and_listed_while_it_lasts():
+    s = Sim(Config(seed=1, n_vehicles=5))
+    _surge_at(s, s.depot, size=6, minutes=2)
+    assert s.events[-1] == "t=0 event 1 started: +6 riders/min for 2 min"
+    listed = s.run(60).snapshot()["surges"]
+    assert [(e["id"], e["ends_in_s"]) for e in listed] == [(0, 60)]
+    s.run(120)
+    assert s.snapshot()["surges"] == []
+    assert [e for e in s.events if "event 1 ended" in e] == ["t=120 event 1 ended"]

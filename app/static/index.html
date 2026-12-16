@@ -115,6 +115,9 @@
   .station { display:flex; align-items:center; gap:5px; padding:4px 9px 4px 6px; border-radius:999px; background:var(--charging); color:#0f1a02; font:700 12px system-ui;
              border:2px solid #fff; box-shadow:0 2px 8px #0007; cursor:pointer; white-space:nowrap; }
   .station svg { width:14px; height:14px; } .station.full { background:#ffb020; }
+  .surge { padding:4px 10px; border-radius:999px; background:#db2777; color:#fff; font:700 12px system-ui; border:2px solid #fff; white-space:nowrap; pointer-events:none;
+           box-shadow:0 0 0 0 #db2777aa; animation:surge 1.6s ease-out infinite; }
+  @keyframes surge { to { box-shadow:0 0 0 18px #db277700; } }
   #map.placing .maplibregl-canvas, #map.placing .station, #map.surging .maplibregl-canvas { cursor:crosshair !important; }
   #stationMsg { font-size:11px; color:var(--down); margin:-4px 0 6px; } #stationMsg:empty { display:none; }
 
@@ -705,6 +708,7 @@ function ingest(s) {
   const now = performance.now(); pollDur = Math.max(120, Math.min(900, now - lastPoll)); lastPoll = now; last = s;
   vehicleInfo = new Map(s.vehicles.map(v => [v.id, v]));
   updateStations(s.stations || [], map, stationMarkers);
+  updateSurges(s.surges || []);
   updateNav();
   track(disp, s.vehicles, now);
   routesFC = routeLines(s.vehicles);
@@ -735,7 +739,20 @@ function buildLegend() {
 }
 const batColor = p => p < 30 ? "#ff5d5d" : p < 50 ? "#f5b942" : "#46d38a";
 const stationsById = new Map(), stationMarkers = new Map();
-function clearStations() { [stationMarkers, stationMarkersB].forEach(ms => { ms.forEach(o => o.marker.remove()); ms.clear(); }); stationsById.clear(); $("stations").innerHTML = stationRows = $("whatOut").innerHTML = ""; }
+function clearStations() { updateSurges([]); [stationMarkers, stationMarkersB].forEach(ms => { ms.forEach(o => o.marker.remove()); ms.clear(); }); stationsById.clear(); $("stations").innerHTML = stationRows = $("whatOut").innerHTML = ""; }
+const surgeMarkers = new Map();   // one marker per running event
+function updateSurges(list) {
+  const open = new Set(list.map(e => e.id));
+  surgeMarkers.forEach((o, id) => { if (!open.has(id)) { o.marker.remove(); surgeMarkers.delete(id); } });
+  list.forEach(e => {
+    let o = surgeMarkers.get(e.id);
+    if (!o) {
+      const el = document.createElement("div"); el.className = "surge";
+      o = {el, marker: new maplibregl.Marker({element: el, anchor: "bottom"}).setLngLat([e.lon, e.lat]).addTo(map)}; surgeMarkers.set(e.id, o);
+    }
+    o.el.textContent = `♪ Event · ${Math.max(1, Math.ceil(e.ends_in_s / 60))} min left`;
+  });
+}
 let stationRows = "";   // last markup drawn: rows are only rebuilt on change, so clicks are not lost
 function updateStations(list, m, markers) {
   const open = new Set(list.map(st => st.id));
