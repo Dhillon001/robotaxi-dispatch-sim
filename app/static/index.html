@@ -115,7 +115,7 @@
   .station { display:flex; align-items:center; gap:5px; padding:4px 9px 4px 6px; border-radius:999px; background:var(--charging); color:#0f1a02; font:700 12px system-ui;
              border:2px solid #fff; box-shadow:0 2px 8px #0007; cursor:pointer; white-space:nowrap; }
   .station svg { width:14px; height:14px; } .station.full { background:#ffb020; }
-  #map.placing .maplibregl-canvas, #map.placing .station { cursor:crosshair !important; }
+  #map.placing .maplibregl-canvas, #map.placing .station, #map.surging .maplibregl-canvas { cursor:crosshair !important; }
   #stationMsg { font-size:11px; color:var(--down); margin:-4px 0 6px; } #stationMsg:empty { display:none; }
 
   .followctl { display:flex; align-items:center; gap:5px; padding:4px 6px 4px 12px; border-radius:999px; border:1px solid var(--line); box-shadow:var(--shadow);
@@ -259,6 +259,7 @@
       <button class="chip" id="borbit" title="Slowly orbit the camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>Orbit</button>
       <button class="chip" id="bheat" aria-pressed="true" title="Show or hide the heatmap of ride requests from the last 15 simulated minutes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3c1 4 6 5.5 6 11a6 6 0 0 1-12 0c0-2.5 1-4 2.5-5 0 2 1 3 2 3 0-3 .5-6 1.5-9z"/></svg>Demand</button>
       <button class="chip solo" id="badd" aria-pressed="false" title="Then click the map to drop a charger on the nearest intersection (Esc to stop)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Add charger</span></button>
+      <button class="chip solo" id="bsurge" aria-pressed="false" title="A concert lets out: then click the map to add 6 ride requests a minute there for 15 minutes (Esc to cancel)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><span>Trigger event</span></button>
       <div class="followctl" id="followctl" title="Type a car number and the camera rides along with it, turn by turn">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
         <span>Follow car</span>
@@ -610,7 +611,7 @@ $("fnum").addEventListener("keydown", e => { if (e.key === "ArrowUp" || e.key ==
 $("fprev").onclick = () => followStep(-1);
 $("fnext").onclick = () => followStep(1);
 $("fstop").onclick = stopFollow; $("navStop").onclick = stopFollow;
-map.on("click", "cars", e => { const f = e.features[0]; if (f && !placing) startFollow(+f.properties.id); });
+map.on("click", "cars", e => { const f = e.features[0]; if (f && !placing && !surging) startFollow(+f.properties.id); });
 map.on("zoom", e => { if (e.originalEvent && followId != null) followZoom = map.getZoom(); });
 map.on("dragstart", e => { if (e.originalEvent) stopFollow(); });
 map.on("rotatestart", e => { if (e.originalEvent) stopFollow(); });
@@ -620,7 +621,7 @@ map.on("pitchstart", e => { if (e.originalEvent) stopFollow(); });
   el.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
   el.addEventListener("pointermove", e => { if (down && followId != null && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) { stopFollow(); down = null; } });
   window.addEventListener("pointerup", () => { down = null; }); }
-window.addEventListener("keydown", e => { if (e.key === "Escape") { stopFollow(); setPlacing(false); } });
+window.addEventListener("keydown", e => { if (e.key === "Escape") { stopFollow(); setPlacing(false); setSurging(false); } });
 
 /* ---- place chargers: in "Add charger" mode every map click drops one ---- */
 let placing = false;
@@ -628,7 +629,7 @@ function setPlacing(on) {
   placing = on; $("badd").classList.toggle("on", on); $("badd").setAttribute("aria-pressed", on);
   $("badd").querySelector("span").textContent = on ? "Click the map to place" : "Add charger";
   $("map").classList.toggle("placing", on); $("stationMsg").textContent = "";
-  if (on) stopFollow();
+  if (on) { stopFollow(); setSurging(false); }
 }
 async function changeStations(path, method) {   // add or remove, then redraw at once (even when paused)
   $("stationMsg").textContent = "";
@@ -641,10 +642,28 @@ async function changeStations(path, method) {   // add or remove, then redraw at
 }
 $("badd").onclick = () => setPlacing(!placing);
 map.on("click", e => {
+  if (surging) { triggerEvent(e.lngLat); return; }
   if (!placing || e.originalEvent.target.closest(".station")) return;
   changeStations(`/api/stations?lat=${e.lngLat.lat}&lon=${e.lngLat.lng}`, "POST");
 });
 
+/* ---- trigger an event: after the button, the next map click starts a demand surge there ---- */
+let surging = false;
+function setSurging(on) {
+  surging = on; $("bsurge").classList.toggle("on", on); $("bsurge").setAttribute("aria-pressed", on);
+  $("bsurge").querySelector("span").textContent = on ? "Click where it happens" : "Trigger event";
+  $("map").classList.toggle("surging", on);
+  if (on) { stopFollow(); setPlacing(false); }
+}
+async function triggerEvent(at) {
+  setSurging(false);                            // one click, one event
+  try {
+    await api(`/api/surge?lat=${at.lat}&lon=${at.lng}`, {method: "POST"});
+    epoch++;                                    // drop any step reply computed before the event
+    ingest(await api("/api/state"));
+  } catch (e) { $("cityInfo").textContent = e.message; $("cityInfo").style.color = css("--down"); }
+}
+$("bsurge").onclick = () => setSurging(!surging);
 
 /* ================= data + animation ================= */
 const disp = new Map();   // id -> interpolation record
@@ -919,7 +938,7 @@ async function loop() {
 $("reset").onclick = doReset;
 $("city").onchange = doReset;
 function setRace(on) {
-  stopFollow(); setPlacing(false); map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
+  stopFollow(); setPlacing(false); setSurging(false); map.setPadding({top: 0, bottom: 0, left: 0, right: 0});
   race = on; document.body.classList.toggle("race", on); if (on) drawBoard(null); map.resize();
   $("raceBtn").classList.toggle("pri", on); $("raceBtn").setAttribute("aria-pressed", on); $("raceBtn").textContent = `Race mode: ${on ? "on" : "off"}`;
 }
