@@ -35,7 +35,7 @@ Run a fleet of robotaxis on a real city map (San Francisco, Las Vegas, Austin, M
 | 🏁 **Strategy race** | Two strategies side by side on identical riders, with synced maps and a live scoreboard. |
 | 📊 **Policy comparison** | One click runs all six policy combinations headless across several random seeds and highlights the winner. |
 | 🚀 **Fast** | Lazy, cached shortest-path routing keeps city-scale road graphs (thousands of intersections) responsive. |
-| ✅ **Tested** | 47 automated tests cover the simulation, the OpenStreetMap adapter (offline, against real OSMnx output) and the API. |
+| ✅ **Tested** | 47 automated tests cover the simulation, the OpenStreetMap adapter (offline, on a small hand-made map read by OSMnx) and the API. |
 
 ---
 
@@ -347,6 +347,7 @@ robotaxi-dispatch-sim/
 - [ ] Try a learned demand forecast for repositioning
 - [x] Split-screen race: two strategies on identical demand with a live scoreboard
 - [x] Click-to-place charging stations and a what-if analysis of charger count
+- [x] Demand heatmap and a surge event you can trigger anywhere on the map
 - [ ] Real demand data and traffic-aware travel times
 - [ ] Component-level telemetry (battery health, brakes, sensors) feeding a failure-prediction model
 - [ ] Curved road geometry and one-way arrows in the animation
